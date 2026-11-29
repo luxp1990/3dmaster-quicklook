@@ -23,6 +23,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         private Model3DViewerHost _host;
         private Action<long, bool, string> _loadCallback;
+        private Action<string> _connectionFailedCallback;
 
         public int Priority => 10;
 
@@ -97,25 +98,44 @@ namespace QuickLook.Plugin.ThreeDMaster
                     }
                 };
 
+                Action handleEngineFailed = () =>
+                {
+                    if (callbackFired) return;
+                    callbackFired = true;
+
+                    var disp = _host?.Dispatcher ?? Application.Current?.Dispatcher;
+                    Action applyUi = () =>
+                    {
+                        context.IsBusy = false;
+                        bool isZh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
+                            .Equals("zh", StringComparison.OrdinalIgnoreCase);
+                        string errText = isZh
+                            ? "3dmaster 预览引擎启动失败，请检查运行库"
+                            : "3dmaster preview engine failed to start, please check runtime libraries";
+                        context.Title = $"{Path.GetFileName(path)} ({errText})";
+                    };
+                    if (disp != null && !disp.HasShutdownStarted)
+                    {
+                        disp.BeginInvoke(applyUi);
+                    }
+                    else
+                    {
+                        applyUi();
+                    }
+                };
+
+                _connectionFailedCallback = _ => handleEngineFailed();
+
                 DaemonClient.ModelLoadFinished += _loadCallback;
+                DaemonClient.ConnectionFailed += _connectionFailedCallback;
                 DaemonClient.SendLoad(path, genId);
 
-                // 5秒守护进程状态看门狗：防止后台异常退出导致前台无限转圈
+                // 5秒守护进程状态看门狗：防止后台异常退出导致前台无限转圈（兜底）
                 System.Threading.Tasks.Task.Delay(5000).ContinueWith(t =>
                 {
                     if (!callbackFired && DaemonClient.State == DaemonConnectionState.Dead)
                     {
-                        var disp = _host?.Dispatcher ?? Application.Current?.Dispatcher;
-                        disp?.BeginInvoke(new Action(() =>
-                        {
-                            context.IsBusy = false;
-                            bool isZh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
-                                .Equals("zh", StringComparison.OrdinalIgnoreCase);
-                            string errText = isZh
-                                ? "3dmaster 预览引擎启动失败，请检查运行库"
-                                : "3dmaster preview engine failed to start, please check runtime libraries";
-                            context.Title = $"{Path.GetFileName(path)} ({errText})";
-                        }));
+                        handleEngineFailed();
                     }
                 });
             }
@@ -139,6 +159,11 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 DaemonClient.ModelLoadFinished -= _loadCallback;
                 _loadCallback = null;
+            }
+            if (_connectionFailedCallback != null)
+            {
+                DaemonClient.ConnectionFailed -= _connectionFailedCallback;
+                _connectionFailedCallback = null;
             }
 
             _host?.Dispose();

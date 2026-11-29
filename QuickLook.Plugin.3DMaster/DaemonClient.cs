@@ -45,6 +45,7 @@ namespace QuickLook.Plugin.ThreeDMaster
         private static ManualResetEventSlim _clearedEvent;
 
         public static event Action<long, bool, string> ModelLoadFinished;
+        public static event Action<string> ConnectionFailed;
 
         public static DaemonConnectionState State
         {
@@ -70,8 +71,9 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
         }
 
-        private static void MarkDeadCore_Locked(string reason)
+        private static string MarkDeadCore_Locked(string reason)
         {
+            bool transitioned = _state != DaemonConnectionState.Dead;
             Debug.WriteLine($"[DaemonClient] MarkDeadCore: {reason}");
             _state = DaemonConnectionState.Dead;
 
@@ -84,6 +86,8 @@ namespace QuickLook.Plugin.ThreeDMaster
             _reader = null;
             _pipeStream = null;
             _cts = null;
+
+            return transitioned ? (reason ?? string.Empty) : null;
         }
 
         private static void TriggerReconnect_Locked()
@@ -157,43 +161,61 @@ namespace QuickLook.Plugin.ThreeDMaster
                         {
                             newStream?.Dispose();
                             newStream = null;
+                            if (newProc != null && newProc.HasExited)
+                            {
+                                break;
+                            }
                             Thread.Sleep(60);
                         }
                     }
 
                     if (connectSuccess) break;
+                    if (newProc != null && newProc.HasExited)
+                    {
+                        Debug.WriteLine("[DaemonClient] Daemon process exited during connect; aborting retries");
+                        break;
+                    }
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"[DaemonClient] Reconnect attempt {attempt} failed: {ex.Message}");
+                    if (newProc != null && newProc.HasExited)
+                    {
+                        break;
+                    }
                     Thread.Sleep(150);
                 }
             }
 
             if (!connectSuccess)
             {
+                string failedReason = null;
                 lock (_syncLock)
                 {
                     if (_pipeGeneration == currentGen)
                     {
-                        MarkDeadCore_Locked("Failed to reconnect after retries");
+                        failedReason = MarkDeadCore_Locked("Failed to reconnect after retries");
                     }
+                }
+                if (failedReason != null)
+                {
+                    ConnectionFailed?.Invoke(failedReason);
                 }
                 return;
             }
 
-            // 连接成功，回填状态并重放上下文意图
-            IntPtr replayAttach = IntPtr.Zero;
-            string replayLoadPath = null;
-            long replayLoadGen = 0;
-            int replayW = 0, replayH = 0;
+            // 连接成功，回填状态并在锁内按顺序重放上下文意图，防止与并发 SendCommand 交错
+            string replayFailedReason = null;
 
             lock (_syncLock)
             {
                 if (_pipeGeneration != currentGen)
                 {
                     // 已有更新的世代启动，丢弃当前连接
+                    try { newWriter.Dispose(); } catch { }
+                    try { newReader.Dispose(); } catch { }
                     try { newStream.Dispose(); } catch { }
+                    try { newCts.Dispose(); } catch { }
                     return;
                 }
 
@@ -204,42 +226,40 @@ namespace QuickLook.Plugin.ThreeDMaster
                 _cts = newCts;
                 _state = DaemonConnectionState.Connected;
 
-                // 提取需要重放的意图
-                replayAttach = _lastAttachHwnd;
-                replayLoadPath = _lastLoadPath;
-                replayLoadGen = _lastLoadGenId;
-                replayW = _lastResizeW;
-                replayH = _lastResizeH;
+                // 提取需要重放的意图并在锁内写入，保证与 SendCommand 互斥及顺序性
+                IntPtr replayAttach = _lastAttachHwnd;
+                string replayLoadPath = _lastLoadPath;
+                long replayLoadGen = _lastLoadGenId;
+                int replayW = _lastResizeW;
+                int replayH = _lastResizeH;
 
-                _ = Task.Run(() => ReadLoop(newReader, currentGen, newCts.Token));
-            }
-
-            // 锁外按顺序重放最后状态
-            try
-            {
-                if (replayAttach != IntPtr.Zero)
+                try
                 {
-                    newWriter.WriteLine($"ATTACH 0x{replayAttach.ToInt64():X}");
-                }
-                if (!string.IsNullOrEmpty(replayLoadPath))
-                {
-                    newWriter.WriteLine($"LOAD {replayLoadGen} {replayLoadPath}");
-                }
-                if (replayW > 0 && replayH > 0)
-                {
-                    newWriter.WriteLine($"RESIZE {replayW} {replayH}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[DaemonClient] Error replaying intent: {ex.Message}");
-                lock (_syncLock)
-                {
-                    if (_pipeGeneration == currentGen)
+                    if (replayAttach != IntPtr.Zero)
                     {
-                        MarkDeadCore_Locked("Replay intent exception");
+                        newWriter.WriteLine($"ATTACH 0x{replayAttach.ToInt64():X}");
                     }
+                    if (!string.IsNullOrEmpty(replayLoadPath))
+                    {
+                        newWriter.WriteLine($"LOAD {replayLoadGen} {replayLoadPath}");
+                    }
+                    if (replayW > 0 && replayH > 0)
+                    {
+                        newWriter.WriteLine($"RESIZE {replayW} {replayH}");
+                    }
+
+                    _ = Task.Run(() => ReadLoop(newReader, currentGen, newCts.Token));
                 }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[DaemonClient] Error replaying intent: {ex.Message}");
+                    replayFailedReason = MarkDeadCore_Locked("Replay intent exception");
+                }
+            }
+
+            if (replayFailedReason != null)
+            {
+                ConnectionFailed?.Invoke(replayFailedReason);
             }
         }
 
@@ -359,6 +379,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         private static void SendCommand(string cmd)
         {
+            string failedReason = null;
             lock (_syncLock)
             {
                 if (_state == DaemonConnectionState.Connected && _writer != null && _pipeStream != null && _pipeStream.IsConnected)
@@ -371,12 +392,17 @@ namespace QuickLook.Plugin.ThreeDMaster
                     catch (Exception ex)
                     {
                         Debug.WriteLine($"[DaemonClient] SendCommand write error: {ex.Message}");
-                        MarkDeadCore_Locked(ex.Message);
+                        failedReason = MarkDeadCore_Locked(ex.Message);
                     }
                 }
 
                 // 未连接或写失败，触发单飞重连
                 TriggerReconnect_Locked();
+            }
+
+            if (failedReason != null)
+            {
+                ConnectionFailed?.Invoke(failedReason);
             }
         }
 
@@ -435,13 +461,18 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
             finally
             {
+                string failedReason = null;
                 lock (_syncLock)
                 {
                     // 仅当世代匹配时标记为 Dead，防止旧循环晚退误杀新连接
                     if (_pipeGeneration == boundGeneration && _state == DaemonConnectionState.Connected)
                     {
-                        MarkDeadCore_Locked("ReadLoop EOF or disconnected");
+                        failedReason = MarkDeadCore_Locked("ReadLoop EOF or disconnected");
                     }
+                }
+                if (failedReason != null)
+                {
+                    ConnectionFailed?.Invoke(failedReason);
                 }
             }
         }
@@ -449,13 +480,19 @@ namespace QuickLook.Plugin.ThreeDMaster
         public static void KillProcess()
         {
             Process procToKill = null;
+            string failedReason = null;
             lock (_syncLock)
             {
-                MarkDeadCore_Locked("Explicit KillProcess");
+                failedReason = MarkDeadCore_Locked("Explicit KillProcess");
                 procToKill = _daemonProcess;
                 _daemonProcess = null;
                 _lastAttachHwnd = IntPtr.Zero;
                 _lastLoadPath = null;
+            }
+
+            if (failedReason != null)
+            {
+                ConnectionFailed?.Invoke(failedReason);
             }
 
             if (procToKill != null)
