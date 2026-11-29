@@ -3,6 +3,7 @@
 #include "i18n.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QSettings>
 #include <QDebug>
 
 PreviewWindow::PreviewWindow(QWidget* parent) : QWidget(parent) {
@@ -49,6 +50,23 @@ PreviewWindow::PreviewWindow(QWidget* parent) : QWidget(parent) {
 
     connect(m_sidebar, &MasterSidebar::sigPartVisibleChanged, m_widget, &MasterWidget::setPartVisible);
     connect(m_sidebar, &MasterSidebar::sigAllPartsVisibleChanged, m_widget, &MasterWidget::setAllPartsVisible);
+
+    // 交互操作手感模式持久化
+    connect(m_sidebar, &MasterSidebar::sigNavigationPresetChanged, this, [this](MasterWidget::NavigationPreset preset) {
+        if (m_widget) {
+            m_widget->setNavigationPreset(preset);
+        }
+        QSettings settings("3dmaster", "3dmaster-preview");
+        settings.setValue("Navigation/Preset", static_cast<int>(preset));
+        settings.sync();
+    });
+
+    // 读取持久化交互手感配置 (默认西门子 UG NX)
+    QSettings settings("3dmaster", "3dmaster-preview");
+    int savedPresetInt = settings.value("Navigation/Preset", static_cast<int>(MasterWidget::NavigationPreset::UG_NX)).toInt();
+    auto savedPreset = static_cast<MasterWidget::NavigationPreset>(savedPresetInt);
+    m_sidebar->setNavigationPreset(savedPreset);
+    m_widget->setNavigationPreset(savedPreset);
 }
 
 PreviewWindow::~PreviewWindow() {
@@ -262,9 +280,17 @@ void PreviewWindow::onModelLoaded(ModelDataPtr model) {
 
 void PreviewWindow::onModelLoadFailed(const QString& err) {
     qWarning() << "[PreviewWindow] Model load failed:" << err;
+    m_model.reset();
+    m_loadedPath.clear();
+    m_currentPath.clear();
+
     if (m_widget) {
+        m_widget->setModel(nullptr);
         m_widget->setErrorMessage(err);
         m_widget->setLoading(false);
+    }
+    if (m_sidebar) {
+        m_sidebar->updateModelStats(nullptr);
     }
     emit sigModelLoadFinished(m_currentGenId, false, err);
 }
