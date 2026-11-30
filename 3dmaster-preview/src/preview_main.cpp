@@ -46,8 +46,9 @@ int main(int argc, char* argv[]) {
         pipeName = "3dmaster_quicklook";
     }
 
-    int idleTimeoutSec = parser.value(idleTimeoutOption).toInt();
-    if (idleTimeoutSec <= 0) {
+    bool timeoutOk = false;
+    int idleTimeoutSec = parser.value(idleTimeoutOption).toInt(&timeoutOk);
+    if (!timeoutOk || idleTimeoutSec < 0) {
         idleTimeoutSec = 600; // 默认 10 分钟
     }
 
@@ -98,19 +99,21 @@ int main(int argc, char* argv[]) {
         ipcServer.sendLoaded(genId, ok, err);
     });
 
-    // 启动 2 秒周期定时器，检测无附着状态下的空闲超时自退
+    // 启动 2 秒周期定时器，检测无附着状态下的空闲超时自退 (0 表示禁用)
     QTimer idleTimer;
-    QObject::connect(&idleTimer, &QTimer::timeout, [&app, lastActivityTime, isAttached, idleTimeoutSec]() {
-        qint64 now = QDateTime::currentMSecsSinceEpoch();
-        qint64 elapsedSec = (now - *lastActivityTime) / 1000;
+    if (idleTimeoutSec > 0) {
+        QObject::connect(&idleTimer, &QTimer::timeout, [&app, lastActivityTime, isAttached, idleTimeoutSec]() {
+            qint64 now = QDateTime::currentMSecsSinceEpoch();
+            qint64 elapsedSec = (now - *lastActivityTime) / 1000;
 
-        // 仅在无客户端附着（未 ATTACH 或已 CLEAR）且超时时退出
-        if (!(*isAttached) && elapsedSec >= idleTimeoutSec) {
-            qInfo() << "[3dmaster-preview] Idle timeout reached (" << elapsedSec << "s >= " << idleTimeoutSec << "s with no active client). Quitting cleanly.";
-            app.quit();
-        }
-    });
-    idleTimer.start(2000);
+            // 仅在无客户端附着（未 ATTACH 或已 CLEAR）且超时时退出
+            if (!(*isAttached) && elapsedSec >= idleTimeoutSec) {
+                qInfo() << "[3dmaster-preview] Idle timeout reached (" << elapsedSec << "s >= " << idleTimeoutSec << "s with no active client). Quitting cleanly.";
+                app.quit();
+            }
+        });
+        idleTimer.start(2000);
+    }
 
     if (!ipcServer.start()) {
         qCritical() << "[3dmaster-preview] Failed to start IPC Server on pipe:" << pipeName;

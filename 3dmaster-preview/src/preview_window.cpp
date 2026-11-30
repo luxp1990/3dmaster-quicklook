@@ -106,7 +106,9 @@ void PreviewWindow::attachTo(HWND parentHwnd) {
     }
 
     ::SetWindowPos(myHwnd, NULL, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    this->resize(w, h);
+    qreal dpr = this->devicePixelRatioF();
+    if (dpr <= 0.0) dpr = 1.0;
+    this->resize(qMax(1, qRound(w / dpr)), qMax(1, qRound(h / dpr)));
     this->show();
     this->raise();
 
@@ -125,7 +127,9 @@ void PreviewWindow::resizeTo(int w, int h) {
     if (m_parentHwnd && ::IsWindow(m_parentHwnd)) {
         ::SetWindowPos(myHwnd, NULL, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    this->resize(w, h);
+    qreal dpr = this->devicePixelRatioF();
+    if (dpr <= 0.0) dpr = 1.0;
+    this->resize(qMax(1, qRound(w / dpr)), qMax(1, qRound(h / dpr)));
     if (m_widget) {
         m_widget->update();
     }

@@ -166,10 +166,15 @@ namespace QuickLook.Plugin.ThreeDMaster
                 _connectionFailedCallback = null;
             }
 
-            _host?.Dispose();
-            _host = null;
-
-            DaemonClient.SendClear();
+            if (_host != null)
+            {
+                _host.Dispose();
+                _host = null;
+            }
+            else
+            {
+                DaemonClient.SendClear();
+            }
         }
     }
 }
