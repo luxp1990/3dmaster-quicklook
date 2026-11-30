@@ -13,6 +13,9 @@
 > 🧭 **找核心代码？** 解析器、模型数据与 OpenGL 渲染的共享核心已迁移至 **[3dmaster-core](https://github.com/luxp1990/3dmaster-core)**，本仓只保留 QuickLook 宿主外壳（预览窗口、IPC、C# 插件壳），并以 git submodule 引用 core。下载安装包仍在本仓 [Releases](https://github.com/luxp1990/3dmaster-quicklook/releases) 里。
 > **Looking for the core code?** The shared core (parsers, model data, OpenGL renderer) now lives in **[3dmaster-core](https://github.com/luxp1990/3dmaster-core)**; this repo keeps only the QuickLook host shell and consumes the core as a git submodule. Downloads remain in this repo's [Releases](https://github.com/luxp1990/3dmaster-quicklook/releases).
 
+> 🤖 **懒得自己手动下载配置？** 直接把下方 **[AI Agent 一键安装 Prompt](#-ai-agent-一键安装-prompt)** 复制发给你的 AI Agent（Antigravity / Claude Code / Cursor / Grok 等），它就能自动下载最新版并帮你完成安装（含微软商店版适配）！
+> **Let an AI Agent install it for you:** Copy the **[AI Agent Install Prompt](#-ai-agent-install-prompt)** below and send it to your AI Agent (Antigravity, Claude Code, Cursor, Grok, etc.) to download and install it automatically (including Microsoft Store edition handling)!
+
 ---
 
 ## 💡 为什么做这个项目？
@@ -33,6 +36,8 @@
 
 ## 🌟 核心特性
 
+![3dmaster-quicklook STEP 预览效果](docs/images/preview-heart-stp.jpg)
+
 - ⚡ **空格极速预览不卡死**：采用独立守护进程（`3dmaster-preview`）+ Win32 原生嵌入（`HwndHost`）+ 后台子线程异步解析，大装配体离散计算不阻塞 QuickLook 宿主进程。
 - 🛠️ **全格式工业支持**：
   - **STEP / STP** (`.step`, `.stp`)：完整装配体结构树、材质固有色渲染与拓扑实体解析。
@@ -52,19 +57,39 @@
 
 > 前提：先安装好 [QuickLook](https://github.com/QL-Win/QuickLook) 本体（微软商店版或 GitHub 安装版均可）并确认能正常运行；本项目是 QuickLook 的插件，不能独立使用。
 
+### 🤖 AI Agent 一键安装 Prompt
+
+把下面这段话直接复制发送给你的 AI Agent：
+
+```text
+请帮我在当前 Windows 电脑上安装或更新 QuickLook 的 3D 预览插件 3dmaster-quicklook（仓库：https://github.com/luxp1990/3dmaster-quicklook）：
+1. 不要从源码编译！直接从该仓库 GitHub Releases 获取最新版本的预编译包（`QuickLook.Plugin.ThreeDMaster.qlplugin` 或 `QuickLook.Plugin.ThreeDMaster_Portable.zip`，内含全部 OCCT/Qt6 运行时依赖，`.qlplugin` 本质为 zip 压缩包）。
+2. 先检测本机安装的是「微软商店版 QuickLook」还是「非商店版（GitHub 安装版 / 便携版）QuickLook」（可通过 `Get-Process QuickLook` 查看路径是否在 `C:\Program Files\WindowsApps\...` 下，或运行 `Get-AppxPackage *QuickLook*` 确认）。如果 QuickLook 正在运行，安装/覆盖前先停止进程。
+3. 按版本区分安装路径与关键避坑：
+   - **情况 A：微软商店版（MSIX，如 `21090PaddyXu.QuickLook_*`）**：
+     - 用户插件目录位于 `%LOCALAPPDATA%\Packages\<QuickLook包目录>\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`（解压到此处，注意不要多套一层同名目录）。
+     - **⚠️ 关键避坑（必做，否则会报错 `找不到 TKDESTEP.dll`）**：商店版运行在 MSIX 虚拟文件系统（VFS）下，插件内的 `Assembly.Location` 会被解析为真实路径并不存在的 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`，导致子进程 `3dmaster-preview.exe` 启动时 Windows 加载器找不到同目录的 `TKDESTEP.dll`。**必须**在 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` 创建一个目录联接（Junction，`New-Item -ItemType Junction` 或 `mklink /J`）指向上述 `LocalCache\Roaming\...` 插件目录！
+     - 安装完成后通过 `shell:AppsFolder\<PackageFamilyName>!<AppId>`（如 `21090PaddyXu.QuickLook_egxr34yet59cg!Main`）重启 QuickLook。
+   - **情况 B：非商店版（GitHub 经典安装版 / 便携版）**：
+     - 直接解压到 `<QuickLook程序目录>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`（或 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`），注意不要多套一层同名文件夹。
+     - 非商店版没有 MSIX VFS 虚拟化问题，无需创建 Junction，直接重启 `QuickLook.exe` 即可。
+4. 安装完成并重启 QuickLook 后，清理临时下载的安装包或缓存文件，并引导我选中一个 `.stp` / `.step` / `.stl` 文件按空格键验证预览效果。
+```
+
 ### 方式一：一键自动安装（推荐）
 1. 从 [Release 页面](https://github.com/luxp1990/3dmaster-quicklook/releases) 下载 **`QuickLook.Plugin.ThreeDMaster.qlplugin`**。
 2. 确保 QuickLook 正在运行，**双击**该 `.qlplugin` 文件（或在资源管理器中选中它按**空格键**）。
 3. 在弹出的安装提示中点击确认，**重启 QuickLook** 即可生效。
 
-### 方式二：便携免安装（离线 / 商店版手动目录）
-1. 下载 **`QuickLook.Plugin.ThreeDMaster_Portable.zip`** 并解压，得到一个名为 `QuickLook.Plugin.ThreeDMaster` 的文件夹。
-2. 将这个文件夹**整体**放入 QuickLook 程序目录下，最终路径应为：
-   - **微软商店版**：`%LOCALAPPDATA%\Packages\21090Pooi.QuickLook_*\LocalCache\Programs\QuickLook\QuickLook.Plugin.ThreeDMaster`
-   - **便携版 / 经典安装版**：`QuickLook安装目录\QuickLook.Plugin.ThreeDMaster`
-   
-   注意不要再多套一层同名文件夹（不要出现 `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`），否则 QuickLook 发现不了插件。
+### 方式二：便携免安装（离线 / 手动放置目录）
+1. 下载 **`QuickLook.Plugin.ThreeDMaster_Portable.zip`**（或将 `.qlplugin` 改后缀为 `.zip`）并解压，得到一个名为 `QuickLook.Plugin.ThreeDMaster` 的文件夹。
+2. 将这个文件夹**整体**放入对应的插件目录下（注意不要多套一层同名文件夹 `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`，否则 QuickLook 发现不了插件）：
+   - **微软商店版（MSIX）**：`%LOCALAPPDATA%\Packages\21090PaddyXu.QuickLook_*\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`
+   - **便携版 / 经典安装版**：`<QuickLook安装目录>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`（或 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`）
 3. 重启 QuickLook 即可使用。
+
+> **🤖 给使用 AI Agent 自动安装的用户 / AI Agent 的提示**：
+> 微软商店版 QuickLook（MSIX）存在虚拟文件系统（VFS）机制：如果手动解压到 `LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`，请务必同时在 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` 建立指向它的目录联接（Junction），否则 `3dmaster-preview.exe` 启动时会弹出 `找不到 TKDESTEP.dll` 的系统错误。非商店版无此问题。
 
 ---
 
@@ -119,6 +144,8 @@ That motivated me to build **3dmaster-quicklook**, powered by the industrial-gra
 
 ### Key Features
 
+![3dmaster-quicklook STEP preview](docs/images/preview-heart-stp.jpg)
+
 - ⚡ **Non-Blocking Native Preview**: Runs an isolated `3dmaster-preview` daemon embedded via Win32 `HwndHost` with asynchronous background parsing so QuickLook never freezes.
 - 🛠️ **Wide Format Support**:
   - **STEP / STP** (`.step`, `.stp`): Full assembly tree, native material/face colors, and B-Rep solid parsing.
@@ -135,19 +162,39 @@ That motivated me to build **3dmaster-quicklook**, powered by the industrial-gra
 
 > Prerequisite: [QuickLook](https://github.com/QL-Win/QuickLook) itself must be installed and working first (Microsoft Store or the GitHub installer); this is a plugin and cannot run standalone.
 
+#### 🤖 AI Agent Install Prompt
+
+Copy and paste the following prompt to your AI Agent:
+
+```text
+Please install or update the 3dmaster-quicklook 3D preview plugin for QuickLook on my Windows PC (repo: https://github.com/luxp1990/3dmaster-quicklook):
+1. Do NOT build from source! Download the latest prebuilt release (`QuickLook.Plugin.ThreeDMaster.qlplugin` or `QuickLook.Plugin.ThreeDMaster_Portable.zip`, which already bundles all OCCT/Qt6 runtime dependencies; `.qlplugin` is a standard zip archive) from GitHub Releases.
+2. Detect whether I have the Microsoft Store (MSIX) edition or the classic/portable edition of QuickLook (check `Get-Process QuickLook` path for `C:\Program Files\WindowsApps\...`, or run `Get-AppxPackage *QuickLook*`). Stop QuickLook before installing/overwriting files.
+3. Install according to the detected edition and avoid the MSIX VFS pitfall:
+   - **Case A — Microsoft Store (MSIX, e.g., `21090PaddyXu.QuickLook_*`)**:
+     - Extract the plugin into `%LOCALAPPDATA%\Packages\<QuickLookPackage>\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` (no double-nested folder).
+     - **CRITICAL PITFALL (prevents `TKDESTEP.dll not found`)**: Under MSIX VFS, .NET reports `Assembly.Location` as `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`, which does not exist on the real filesystem. When `3dmaster-preview.exe` spawns, the Windows PE loader will fail to find `TKDESTEP.dll`. You **MUST** also create a directory Junction (`New-Item -ItemType Junction` / `mklink /J`) at `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` pointing to the `LocalCache\Roaming\...` plugin directory!
+     - Restart QuickLook via `shell:AppsFolder\<PackageFamilyName>!<AppId>` (e.g. `21090PaddyXu.QuickLook_egxr34yet59cg!Main`).
+   - **Case B — Classic / Portable (Non-Store)**:
+     - Extract into `<QuickLook>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` (or `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`), with no double-nested folder.
+     - No Junction is needed because there is no MSIX VFS. Restart `QuickLook.exe`.
+4. After restarting QuickLook, delete any temporary downloaded `.qlplugin` / `.zip` files and ask me to test by pressing Spacebar on a `.stp` / `.step` / `.stl` file.
+```
+
 #### Option 1: One-Click Install (Recommended)
 1. Download `QuickLook.Plugin.ThreeDMaster.qlplugin` from the [Releases](https://github.com/luxp1990/3dmaster-quicklook/releases) page.
 2. With QuickLook running, **double-click** the `.qlplugin` file (or select it and press **Spacebar**).
 3. Confirm the installation prompt and **restart QuickLook**.
 
 #### Option 2: Portable / Manual Install
-1. Download and extract `QuickLook.Plugin.ThreeDMaster_Portable.zip`; extraction yields a folder named `QuickLook.Plugin.ThreeDMaster`.
-2. Move that whole folder into the QuickLook program directory so the final path is:
-   - **Microsoft Store**: `%LOCALAPPDATA%\Packages\21090Pooi.QuickLook_*\LocalCache\Programs\QuickLook\QuickLook.Plugin.ThreeDMaster`
-   - **Portable / Classic**: `<QuickLook>\QuickLook.Plugin.ThreeDMaster`
-   
-   Do not add another same-named level (`QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`) — QuickLook will not discover the plugin.
+1. Download and extract `QuickLook.Plugin.ThreeDMaster_Portable.zip` (or rename `.qlplugin` to `.zip` and extract); extraction yields a folder named `QuickLook.Plugin.ThreeDMaster`.
+2. Move that whole folder into the QuickLook plugin directory (do not add another same-named level `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`, or QuickLook will not discover the plugin):
+   - **Microsoft Store (MSIX)**: `%LOCALAPPDATA%\Packages\21090PaddyXu.QuickLook_*\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`
+   - **Portable / Classic**: `<QuickLook>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` (or `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`)
 3. Restart QuickLook.
+
+> **🤖 Note for users installing via an AI Agent (and for AI Agents)**:
+> The Microsoft Store (MSIX) edition of QuickLook runs under a Virtual File System (VFS). If you extract manually into `LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`, make sure `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` also exists as a directory Junction pointing to it — otherwise `3dmaster-preview.exe` will fail on startup with `TKDESTEP.dll was not found`. Non-Store editions do not have this issue.
 
 ### Sister Project
 
