@@ -41,8 +41,8 @@ namespace QuickLook.Plugin.ThreeDMaster
         private static int _lastResizeW = 0;
         private static int _lastResizeH = 0;
 
-        // CLEARED 同步回执事件
-        private static ManualResetEventSlim _clearedEvent;
+        // CLEARED 同步回执信号
+        private static TaskCompletionSource<bool> _clearedTcs;
 
         public static event Action<long, bool, string> ModelLoadFinished;
         public static event Action<string> ConnectionFailed;
@@ -86,6 +86,10 @@ namespace QuickLook.Plugin.ThreeDMaster
             _reader = null;
             _pipeStream = null;
             _cts = null;
+
+            var pendingClear = _clearedTcs;
+            _clearedTcs = null;
+            pendingClear?.TrySetResult(false);
 
             return transitioned ? (reason ?? string.Empty) : null;
         }
@@ -352,24 +356,30 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         public static bool SendClearWait(int timeoutMs = 200)
         {
-            ManualResetEventSlim ev = null;
+            TaskCompletionSource<bool> tcs;
             lock (_syncLock)
             {
                 _lastAttachHwnd = IntPtr.Zero;
                 _lastLoadPath = null;
                 _lastLoadGenId = 0;
-                _clearedEvent?.Dispose();
-                _clearedEvent = new ManualResetEventSlim(false);
-                ev = _clearedEvent;
+                if (_state != DaemonConnectionState.Connected)
+                {
+                    return false;
+                }
+                tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _clearedTcs = tcs;
             }
 
             SendCommand("CLEAR");
 
-            if (ev != null)
+            try
             {
-                return ev.Wait(timeoutMs);
+                return tcs.Task.Wait(timeoutMs) && tcs.Task.Result;
             }
-            return false;
+            catch
+            {
+                return false;
+            }
         }
 
         public static void SendPing()
@@ -425,10 +435,13 @@ namespace QuickLook.Plugin.ThreeDMaster
 
                     if (cmd == "CLEARED")
                     {
+                        TaskCompletionSource<bool> tcs;
                         lock (_syncLock)
                         {
-                            _clearedEvent?.Set();
+                            tcs = _clearedTcs;
+                            _clearedTcs = null;
                         }
+                        tcs?.TrySetResult(true);
                     }
                     else if (cmd == "LOADED" && parts.Length >= 3)
                     {

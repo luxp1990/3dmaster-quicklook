@@ -28,6 +28,7 @@ bool IpcServer::start() {
 }
 
 void IpcServer::stop() {
+    m_buffer.clear();
     if (m_clientSocket) {
         m_clientSocket->disconnect();
         m_clientSocket->close();
@@ -47,6 +48,7 @@ void IpcServer::onNewConnection() {
     if (!sock) return;
 
     qInfo() << "[IpcServer] New client connection accepted.";
+    m_buffer.clear();
 
     // If we already have a client socket, close old one
     if (m_clientSocket) {
@@ -63,6 +65,7 @@ void IpcServer::onNewConnection() {
 
 void IpcServer::onSocketDisconnected() {
     qInfo() << "[IpcServer] Client socket disconnected.";
+    m_buffer.clear();
     if (m_clientSocket) {
         m_clientSocket->deleteLater();
         m_clientSocket = nullptr;
@@ -72,6 +75,7 @@ void IpcServer::onSocketDisconnected() {
 void IpcServer::onReadyRead() {
     if (!m_clientSocket) return;
 
+    constexpr int kMaxBufferBytes = 64 * 1024;
     m_buffer.append(m_clientSocket->readAll());
 
     int newlineIdx;
@@ -79,10 +83,20 @@ void IpcServer::onReadyRead() {
         QByteArray lineBytes = m_buffer.left(newlineIdx);
         m_buffer.remove(0, newlineIdx + 1);
 
+        if (lineBytes.size() > kMaxBufferBytes) {
+            qWarning() << "[IpcServer] Command line exceeded" << kMaxBufferBytes << "bytes, dropping.";
+            continue;
+        }
+
         QString line = QString::fromUtf8(lineBytes).trimmed();
         if (!line.isEmpty()) {
             processCommandLine(line);
         }
+    }
+
+    if (m_buffer.size() > kMaxBufferBytes) {
+        qWarning() << "[IpcServer] Receive buffer exceeded" << kMaxBufferBytes << "bytes without newline, dropping partial line.";
+        m_buffer.clear();
     }
 }
 
