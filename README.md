@@ -50,16 +50,20 @@
 
 ## 📥 安装指南
 
+> 前提：先安装好 [QuickLook](https://github.com/QL-Win/QuickLook) 本体（微软商店版或 GitHub 安装版均可）并确认能正常运行；本项目是 QuickLook 的插件，不能独立使用。
+
 ### 方式一：一键自动安装（推荐）
 1. 从 [Release 页面](https://github.com/luxp1990/3dmaster-quicklook/releases) 下载 **`QuickLook.Plugin.ThreeDMaster.qlplugin`**。
 2. 确保 QuickLook 正在运行，**双击**该 `.qlplugin` 文件（或在资源管理器中选中它按**空格键**）。
 3. 在弹出的安装提示中点击确认，**重启 QuickLook** 即可生效。
 
 ### 方式二：便携免安装（离线 / 商店版手动目录）
-1. 下载 **`QuickLook.Plugin.ThreeDMaster_Portable.zip`** 并解压。
-2. 将解压后的文件夹放入 QuickLook 插件目录：
+1. 下载 **`QuickLook.Plugin.ThreeDMaster_Portable.zip`** 并解压，得到一个名为 `QuickLook.Plugin.ThreeDMaster` 的文件夹。
+2. 将这个文件夹**整体**放入 QuickLook 程序目录下，最终路径应为：
    - **微软商店版**：`%LOCALAPPDATA%\Packages\21090Pooi.QuickLook_*\LocalCache\Programs\QuickLook\QuickLook.Plugin.ThreeDMaster`
    - **便携版 / 经典安装版**：`QuickLook安装目录\QuickLook.Plugin.ThreeDMaster`
+   
+   注意不要再多套一层同名文件夹（不要出现 `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`），否则 QuickLook 发现不了插件。
 3. 重启 QuickLook 即可使用。
 
 ---
@@ -129,16 +133,20 @@ That motivated me to build **3dmaster-quicklook**, powered by the industrial-gra
 
 ### Installation
 
+> Prerequisite: [QuickLook](https://github.com/QL-Win/QuickLook) itself must be installed and working first (Microsoft Store or the GitHub installer); this is a plugin and cannot run standalone.
+
 #### Option 1: One-Click Install (Recommended)
 1. Download `QuickLook.Plugin.ThreeDMaster.qlplugin` from the [Releases](https://github.com/luxp1990/3dmaster-quicklook/releases) page.
 2. With QuickLook running, **double-click** the `.qlplugin` file (or select it and press **Spacebar**).
 3. Confirm the installation prompt and **restart QuickLook**.
 
 #### Option 2: Portable / Manual Install
-1. Download and extract `QuickLook.Plugin.ThreeDMaster_Portable.zip`.
-2. Place the extracted folder into your QuickLook plugins directory:
+1. Download and extract `QuickLook.Plugin.ThreeDMaster_Portable.zip`; extraction yields a folder named `QuickLook.Plugin.ThreeDMaster`.
+2. Move that whole folder into the QuickLook program directory so the final path is:
    - **Microsoft Store**: `%LOCALAPPDATA%\Packages\21090Pooi.QuickLook_*\LocalCache\Programs\QuickLook\QuickLook.Plugin.ThreeDMaster`
    - **Portable / Classic**: `<QuickLook>\QuickLook.Plugin.ThreeDMaster`
+   
+   Do not add another same-named level (`QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`) — QuickLook will not discover the plugin.
 3. Restart QuickLook.
 
 ### Sister Project
