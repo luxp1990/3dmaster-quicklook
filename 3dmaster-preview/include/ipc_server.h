@@ -19,6 +19,7 @@ public:
     void sendLoaded(uint64_t genId, bool ok, const QString& errorMsg = QString());
     void sendCleared();
     void sendPong();
+    void sendVersion();
 
 signals:
     void sigAttachHwnd(quint64 hwnd);
