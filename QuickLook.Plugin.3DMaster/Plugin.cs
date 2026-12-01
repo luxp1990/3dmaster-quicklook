@@ -34,6 +34,12 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 try
                 {
+                    PluginFolderCleaner.Clean();
+                }
+                catch { }
+
+                try
+                {
                     DaemonClient.EnsureConnected();
                 }
                 catch { }
