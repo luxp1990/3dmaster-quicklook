@@ -1,6 +1,10 @@
 #include "ipc_server.h"
 #include <QDebug>
 
+#ifndef THREEDMASTER_VERSION
+#define THREEDMASTER_VERSION "unknown"
+#endif
+
 IpcServer::IpcServer(const QString& pipeName, QObject* parent)
     : QObject(parent), m_pipeName(pipeName) {
 }
@@ -139,6 +143,8 @@ void IpcServer::processCommandLine(const QString& line) {
         sendCleared();
     } else if (cmd == "PING") {
         sendPong();
+    } else if (cmd == "VERSION") {
+        sendVersion();
     } else if (cmd == "QUIT") {
         emit sigQuit();
     }
@@ -178,6 +184,14 @@ void IpcServer::sendCleared() {
 void IpcServer::sendPong() {
     if (m_clientSocket && m_clientSocket->isValid()) {
         m_clientSocket->write("PONG\n");
+        m_clientSocket->flush();
+    }
+}
+
+void IpcServer::sendVersion() {
+    if (m_clientSocket && m_clientSocket->isValid()) {
+        QString msg = QString("VERSION %1\n").arg(QString::fromUtf8(THREEDMASTER_VERSION));
+        m_clientSocket->write(msg.toUtf8());
         m_clientSocket->flush();
     }
 }
