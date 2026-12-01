@@ -76,14 +76,16 @@
 4. 安装完成并重启 QuickLook 后，清理临时下载的安装包或缓存文件，并引导我选中一个 `.stp` / `.step` / `.stl` 文件按空格键验证预览效果。
 ```
 
-### 方式一：一键自动安装（推荐）
+### 方式一：一键自动安装（首选推荐）
 1. 从 [Release 页面](https://github.com/luxp1990/3dmaster-quicklook/releases) 下载 **`QuickLook.Plugin.ThreeDMaster.qlplugin`**。
-2. 确保 QuickLook 正在运行，**双击**该 `.qlplugin` 文件（或在资源管理器中选中它按**空格键**）。
+2. 确保 QuickLook 正在运行，在资源管理器中选中该 `.qlplugin` 文件按**空格键**（或**双击**）。
 3. 在弹出的安装提示中点击确认，**重启 QuickLook** 即可生效。
+
+> **升级说明**：从 v1.2.5 起，后台守护进程（`3dmaster-preview`）按插件版本隔离管道，升级后旧进程会在空闲后自动退出，且插件启动时会根据 `files.manifest` 自动清理旧版本残留的 DLL/EXE。另请注意：**不要把旧版本插件的备份文件夹留在 `QuickLook.Plugin` 目录内**——QuickLook 会递归扫描该目录，备份里的插件 DLL 也会被当作独立插件重复加载；备份请放到该目录之外。
 
 ### 方式二：便携免安装（离线 / 手动放置目录）
 1. 下载 **`QuickLook.Plugin.ThreeDMaster_Portable.zip`**（或将 `.qlplugin` 改后缀为 `.zip`）并解压，得到一个名为 `QuickLook.Plugin.ThreeDMaster` 的文件夹。
-2. 将这个文件夹**整体**放入对应的插件目录下（注意不要多套一层同名文件夹 `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`，否则 QuickLook 发现不了插件）：
+2. **解压到一个全新的空文件夹（或先删掉旧插件文件夹），不要往旧版本文件夹里覆盖合并**；然后将这个文件夹**整体**放入对应的插件目录下（注意不要多套一层同名文件夹 `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`，否则 QuickLook 发现不了插件）：
    - **微软商店版（MSIX）**：`%LOCALAPPDATA%\Packages\21090PaddyXu.QuickLook_*\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`
    - **便携版 / 经典安装版**：`<QuickLook安装目录>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`（或 `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`）
 3. 重启 QuickLook 即可使用。
@@ -181,14 +183,16 @@ Please install or update the 3dmaster-quicklook 3D preview plugin for QuickLook 
 4. After restarting QuickLook, delete any temporary downloaded `.qlplugin` / `.zip` files and ask me to test by pressing Spacebar on a `.stp` / `.step` / `.stl` file.
 ```
 
-#### Option 1: One-Click Install (Recommended)
+#### Option 1: One-Click Install (Preferred & Recommended)
 1. Download `QuickLook.Plugin.ThreeDMaster.qlplugin` from the [Releases](https://github.com/luxp1990/3dmaster-quicklook/releases) page.
-2. With QuickLook running, **double-click** the `.qlplugin` file (or select it and press **Spacebar**).
+2. With QuickLook running, select the `.qlplugin` file and press **Spacebar** (or **double-click** it).
 3. Confirm the installation prompt and **restart QuickLook**.
+
+> **Upgrade Note**: Starting from v1.2.5, the background daemon (`3dmaster-preview`) uses version-isolated named pipes. After an upgrade, old daemon processes exit automatically when idle, and leftover old DLLs/EXEs are cleaned up automatically on plugin startup based on `files.manifest`. Also note: **do not keep backup copies of old plugin versions inside the `QuickLook.Plugin` folder** — QuickLook scans that folder recursively and will load a backup copy's plugin DLL as a duplicate plugin; keep backups outside that folder.
 
 #### Option 2: Portable / Manual Install
 1. Download and extract `QuickLook.Plugin.ThreeDMaster_Portable.zip` (or rename `.qlplugin` to `.zip` and extract); extraction yields a folder named `QuickLook.Plugin.ThreeDMaster`.
-2. Move that whole folder into the QuickLook plugin directory (do not add another same-named level `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`, or QuickLook will not discover the plugin):
+2. **Extract into a brand-new empty folder (or delete the old plugin folder first) — do NOT overwrite/merge into an existing old-version folder.** Then move that whole folder into the QuickLook plugin directory (do not add another same-named level `QuickLook.Plugin.ThreeDMaster\QuickLook.Plugin.ThreeDMaster`, or QuickLook will not discover the plugin):
    - **Microsoft Store (MSIX)**: `%LOCALAPPDATA%\Packages\21090PaddyXu.QuickLook_*\LocalCache\Roaming\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`
    - **Portable / Classic**: `<QuickLook>\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster` (or `%APPDATA%\pooi.moe\QuickLook\QuickLook.Plugin\QuickLook.Plugin.ThreeDMaster`)
 3. Restart QuickLook.

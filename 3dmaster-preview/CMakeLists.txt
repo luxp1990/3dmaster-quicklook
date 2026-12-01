@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(3dmaster_preview LANGUAGES CXX)
+project(3dmaster_preview VERSION 1.2.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,4 +81,5 @@ target_link_libraries(3dmaster-preview PRIVATE
 target_compile_definitions(3dmaster-preview PRIVATE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
+    THREEDMASTER_VERSION="${PROJECT_VERSION}"
 )

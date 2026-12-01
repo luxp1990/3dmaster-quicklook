@@ -19,6 +19,42 @@ jobs:
         with:
           submodules: true
 
+      - name: Stamp Version from Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "Failed to derive version from ref_name '${{ github.ref_name }}'"
+          }
+          Write-Host "Stamping version: $version"
+
+          function Update-SingleMatch {
+            param([string]$Path, [string]$Pattern, [string]$Replacement)
+            $content = Get-Content -Path $Path -Raw -Encoding UTF8
+            $matches = [regex]::Matches($content, $Pattern)
+            if ($matches.Count -ne 1) {
+              throw "Expected exactly 1 match for '$Pattern' in '$Path', found $($matches.Count)."
+            }
+            $updated = [regex]::Replace($content, $Pattern, $Replacement, 1)
+            [System.IO.File]::WriteAllText((Resolve-Path $Path).Path, $updated, (New-Object System.Text.UTF8Encoding($false)))
+          }
+
+          Update-SingleMatch `
+            -Path "QuickLook.Plugin.3DMaster/QuickLook.Plugin.Metadata.config" `
+            -Pattern '<Version>[^<]+</Version>' `
+            -Replacement "<Version>$version</Version>"
+
+          Update-SingleMatch `
+            -Path "QuickLook.Plugin.3DMaster/DaemonClient.cs" `
+            -Pattern 'PluginVersion\s*=\s*"[^"]+"' `
+            -Replacement "PluginVersion = `"$version`""
+
+          Update-SingleMatch `
+            -Path "3dmaster-preview/CMakeLists.txt" `
+            -Pattern 'project\(3dmaster_preview\s+VERSION\s+[^\s\)]+' `
+            -Replacement "project(3dmaster_preview VERSION $version"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:

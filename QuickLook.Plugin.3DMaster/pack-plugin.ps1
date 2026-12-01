@@ -171,6 +171,17 @@ while ($queue.Count -gt 0) {
 }
 Write-Host "  -> Copied $copiedClosureCount closure member(s) from OCCT / Qt / VC CRT directories."
 
+# OCCT 的 OpenGL 渲染模块是运行时 LoadLibrary 动态加载的，不出现在 PE 导入表里，
+# 上面的闭包复制抓不到，必须显式补进包里（缺了它们，某些 OCCT 可视化路径会静默失效）。
+foreach ($extraDll in @("TKOpenGl.dll", "TKOpenGles.dll")) {
+    $extraSrc = Join-Path $occtBin $extraDll
+    $extraDst = Join-Path $distDir $extraDll
+    if ((Test-Path $extraSrc) -and -not (Test-Path $extraDst)) {
+        Copy-Item $extraSrc "$distDir\" -Force
+        Write-Host "  -> Added runtime-loaded OCCT module: $extraDll"
+    }
+}
+
 Write-Host "[Gate] Verifying PE import tables in dist for debug CRTs..."
 $forbiddenDebugCrts = @('vcruntime140d.dll', 'msvcp140d.dll', 'ucrtbased.dll')
 $offenders = @()
@@ -200,6 +211,16 @@ if ($offenders.Count -gt 0) {
     throw "Debug CRT import gate failed! Found $($offenders.Count) offender(s) in $distDir."
 }
 Write-Host "  -> Gate passed: 0 debug CRT imports across all .dll/.exe in dist."
+
+Write-Host "Generating files.manifest..."
+$manifestPath = Join-Path $distDir "files.manifest"
+if (Test-Path $manifestPath) { Remove-Item $manifestPath -Force }
+$distRootLen = $distDir.TrimEnd('\', '/').Length + 1
+$manifestLines = Get-ChildItem -Path $distDir -Recurse -File |
+    Where-Object { $_.FullName -ne $manifestPath } |
+    ForEach-Object { $_.FullName.Substring($distRootLen).Replace('\', '/') } |
+    Sort-Object
+[System.IO.File]::WriteAllLines($manifestPath, $manifestLines, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host "[6/6] Generating archives with .NET ZipFile API..."
 Add-Type -AssemblyName System.IO.Compression.FileSystem
