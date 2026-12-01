@@ -2,8 +2,36 @@
 #include <QCommandLineParser>
 #include <QDebug>
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QSurfaceFormat>
+#include <QTextStream>
 #include <QTimer>
 #include <QtCore/qt_windows.h>
+
+static QMutex g_qtLogMutex;
+
+static void qtMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg) {
+    Q_UNUSED(context);
+    const char* level = "Debug";
+    switch (type) {
+    case QtDebugMsg:    level = "Debug"; break;
+    case QtInfoMsg:     level = "Info"; break;
+    case QtWarningMsg:  level = "Warning"; break;
+    case QtCriticalMsg: level = "Critical"; break;
+    case QtFatalMsg:    level = "Fatal"; break;
+    }
+
+    QMutexLocker locker(&g_qtLogMutex);
+    QFile f(QDir::tempPath() + "/3dmaster.log");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        QTextStream out(&f);
+        out << QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz")
+            << " [Qt][" << level << "] " << msg << "\n";
+    }
+}
 
 #include "preview_window.h"
 #include "ipc_server.h"
@@ -13,9 +41,20 @@ int main(int argc, char* argv[]) {
     // 启用高分屏缩放自适应
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 
+    QSurfaceFormat fmt;
+    fmt.setSamples(4);
+    // 必须显式请求 3.3 + CompatibilityProfile + DeprecatedFunctions：
+    // 1) Qt WGL 后端在请求版本 < 3.2 时会忽略 setProfile（默认 2.0 请求可能被驱动升为 Core Profile）；
+    // 2) 版本 >= 3.0 若未设 DeprecatedFunctions，Qt 会附加 forward-compatible 标记，导致老式 GLSL 依然失败
+    fmt.setVersion(3, 3);
+    fmt.setProfile(QSurfaceFormat::CompatibilityProfile);
+    fmt.setOption(QSurfaceFormat::DeprecatedFunctions);
+    QSurfaceFormat::setDefaultFormat(fmt);
+
     QApplication app(argc, argv);
     app.setApplicationName("3dmaster-preview");
     app.setOrganizationName("3dmaster");
+    qInstallMessageHandler(qtMessageHandler);
 
     QCommandLineParser parser;
     parser.setApplicationDescription("3dmaster QuickLook Standalone Preview Daemon");
