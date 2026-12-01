@@ -18,7 +18,9 @@ namespace QuickLook.Plugin.ThreeDMaster
 
     public static class DaemonClient
     {
-        private const string PipeName = "3dmaster_quicklook";
+        // 发版时由 release.yml 从 tag 自动改写
+        public const string PluginVersion = "1.2.5";
+        private static readonly string PipeName = "3dmaster_quicklook_" + PluginVersion.Replace('.', '_');
         private static readonly object _syncLock = new object();
 
         private static DaemonConnectionState _state = DaemonConnectionState.Dead;
@@ -43,6 +45,10 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         // CLEARED 同步回执信号
         private static TaskCompletionSource<bool> _clearedTcs;
+
+        // VERSION 同步回执信号与连续异版自愈计数
+        private static TaskCompletionSource<string> _versionTcs;
+        private static int _versionMismatchCount;
 
         public static event Action<long, bool, string> ModelLoadFinished;
         public static event Action<string> ConnectionFailed;
@@ -90,6 +96,10 @@ namespace QuickLook.Plugin.ThreeDMaster
             var pendingClear = _clearedTcs;
             _clearedTcs = null;
             pendingClear?.TrySetResult(false);
+
+            var pendingVersion = _versionTcs;
+            _versionTcs = null;
+            pendingVersion?.TrySetResult(null);
 
             return transitioned ? (reason ?? string.Empty) : null;
         }
@@ -210,6 +220,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
             // 连接成功，回填状态并在锁内按顺序重放上下文意图，防止与并发 SendCommand 交错
             string replayFailedReason = null;
+            TaskCompletionSource<string> versionTcs = null;
 
             lock (_syncLock)
             {
@@ -252,6 +263,10 @@ namespace QuickLook.Plugin.ThreeDMaster
                         newWriter.WriteLine($"RESIZE {replayW} {replayH}");
                     }
 
+                    versionTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _versionTcs = versionTcs;
+                    newWriter.WriteLine("VERSION");
+
                     _ = Task.Run(() => ReadLoop(newReader, currentGen, newCts.Token));
                 }
                 catch (Exception ex)
@@ -264,6 +279,116 @@ namespace QuickLook.Plugin.ThreeDMaster
             if (replayFailedReason != null)
             {
                 ConnectionFailed?.Invoke(replayFailedReason);
+                return;
+            }
+
+            if (versionTcs != null)
+            {
+                _ = Task.Run(() => VerifyDaemonVersionAsync(currentGen, versionTcs, newCts.Token));
+            }
+        }
+
+        private static async Task VerifyDaemonVersionAsync(int expectedGen, TaskCompletionSource<string> versionTcs, CancellationToken ct)
+        {
+            try
+            {
+                Task completed = await Task.WhenAny(versionTcs.Task, Task.Delay(800, ct)).ConfigureAwait(false);
+                if (ct.IsCancellationRequested)
+                    return;
+
+                if (completed != versionTcs.Task)
+                {
+                    // 超时无回执则不处理、照常工作
+                    lock (_syncLock)
+                    {
+                        if (ReferenceEquals(_versionTcs, versionTcs))
+                            _versionTcs = null;
+                    }
+                    return;
+                }
+
+                string remoteVersion = await versionTcs.Task.ConfigureAwait(false);
+                if (string.IsNullOrEmpty(remoteVersion))
+                    return;
+
+                if (string.Equals(remoteVersion, PluginVersion, StringComparison.Ordinal))
+                {
+                    Interlocked.Exchange(ref _versionMismatchCount, 0);
+                    return;
+                }
+
+                Debug.WriteLine($"[DaemonClient] Daemon version mismatch: expected '{PluginVersion}', got '{remoteVersion}'.");
+
+                int mismatchCount = Interlocked.Increment(ref _versionMismatchCount);
+                if (mismatchCount > 2)
+                {
+                    string failedReason = null;
+                    lock (_syncLock)
+                    {
+                        if (_pipeGeneration == expectedGen)
+                        {
+                            failedReason = MarkDeadCore_Locked($"Daemon version mismatch exceeded retry limit: expected {PluginVersion}, got {remoteVersion}");
+                        }
+                    }
+                    if (failedReason != null)
+                    {
+                        ConnectionFailed?.Invoke(failedReason);
+                    }
+                    return;
+                }
+
+                // 确保 DoReconnectWork 已退出，避免 TriggerReconnect_Locked 因 _reconnectTask 未完成而跳过启动
+                Task prevReconnect;
+                lock (_reconnectLock)
+                {
+                    prevReconnect = _reconnectTask;
+                }
+                if (prevReconnect != null && !prevReconnect.IsCompleted)
+                {
+                    try { await prevReconnect.ConfigureAwait(false); } catch { }
+                }
+
+                lock (_syncLock)
+                {
+                    if (_pipeGeneration != expectedGen)
+                        return;
+
+                    MarkDeadCore_Locked($"Daemon version mismatch: expected {PluginVersion}, got {remoteVersion}");
+                    _daemonProcess = null;
+                }
+
+                try
+                {
+                    foreach (Process proc in Process.GetProcessesByName("3dmaster-preview"))
+                    {
+                        try
+                        {
+                            if (!proc.HasExited)
+                            {
+                                proc.Kill();
+                                proc.WaitForExit(500);
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            try { proc.Dispose(); } catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                lock (_syncLock)
+                {
+                    if (_pipeGeneration == expectedGen && _state == DaemonConnectionState.Dead)
+                    {
+                        TriggerReconnect_Locked();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DaemonClient] VerifyDaemonVersionAsync error: {ex.Message}");
             }
         }
 
@@ -442,6 +567,16 @@ namespace QuickLook.Plugin.ThreeDMaster
                             _clearedTcs = null;
                         }
                         tcs?.TrySetResult(true);
+                    }
+                    else if (cmd == "VERSION" && parts.Length >= 2)
+                    {
+                        TaskCompletionSource<string> tcs;
+                        lock (_syncLock)
+                        {
+                            tcs = _versionTcs;
+                            _versionTcs = null;
+                        }
+                        tcs?.TrySetResult(parts[1]);
                     }
                     else if (cmd == "LOADED" && parts.Length >= 3)
                     {
