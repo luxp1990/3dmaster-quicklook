@@ -14,6 +14,8 @@ jobs:
       with:
         submodules: true
 
+    # Build-machine SDK only. The plugin TargetFramework is net462
+    # (QuickLook.Plugin.3DMaster.csproj). Do not retarget the project to net8.0.
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
