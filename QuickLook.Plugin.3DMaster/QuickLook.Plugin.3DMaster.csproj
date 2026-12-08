@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>Library</OutputType>
+        <!-- Plugin target framework: net462, matching the QuickLook host.
+             Build with .NET SDK 7.0.x (.github/workflows/ci.yml and release.yml).
+             That SDK is not the target framework; do not retarget this project to net8.0. -->
         <TargetFramework>net462</TargetFramework>
         <RootNamespace>QuickLook.Plugin.ThreeDMaster</RootNamespace>
         <AssemblyName>QuickLook.Plugin.ThreeDMaster</AssemblyName>

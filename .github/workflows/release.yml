@@ -55,6 +55,8 @@ jobs:
             -Pattern 'project\(3dmaster_preview\s+VERSION\s+[^\s\)]+' `
             -Replacement "project(3dmaster_preview VERSION $version"
 
+      # Build-machine SDK only. The plugin TargetFramework is net462
+      # (QuickLook.Plugin.3DMaster.csproj). Do not retarget the project to net8.0.
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -174,8 +176,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = $env:GITHUB_REF_NAME
+          # Keep .prt out of the primary format list. It is a local-NX footnote only.
           $notes = "### 3dmaster for Windows QuickLook (Full Edition with OpenCASCADE 8.0.0)`n`n" +
-                   "Supported formats: STEP (.stp, .step), IGES (.igs, .iges), glTF (.gltf, .glb), 3MF, STL, OBJ, PLY, OFF, PRT.`n`n" +
+                   "Supported formats: STEP (.stp, .step), IGES (.igs, .iges), glTF (.gltf, .glb), 3MF, STL, OBJ, PLY, OFF.`n`n" +
+                   "Note: ``.prt`` is not a primary format. If Siemens NX is installed on this PC, local conversion can be attempted; exporting STEP is recommended. This project does not offer cloud transcoding.`n`n" +
                    "**Installation:**`n" +
                    "1. **One-Click (.qlplugin):** Download ``QuickLook.Plugin.ThreeDMaster.qlplugin``, select it in File Explorer, and press Spacebar to install automatically.`n" +
                    "2. **Manual / Portable (.zip):** Download ``QuickLook.Plugin.ThreeDMaster_Portable.zip`` and extract it into your QuickLook plugin directory.`n" +

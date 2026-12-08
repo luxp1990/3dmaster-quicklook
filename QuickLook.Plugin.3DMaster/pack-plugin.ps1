@@ -5,6 +5,9 @@ $projectRoot = (Resolve-Path (Join-Path $scriptDir "..")).Path
 $csharpReleaseDir = Join-Path $scriptDir "bin\Release"
 $previewExe = Join-Path $projectRoot "3dmaster-preview\build\Release\3dmaster-preview.exe"
 
+# Upstream default: <repo>/qt6/6.8.2/msvc2022_64/{bin,plugins}, then QT_ROOT_DIR.
+# The absolute D:\ path below is a local-machine fallback only. It is not the
+# upstream default and GitHub Actions does not use it.
 $qtBin = Join-Path $projectRoot "qt6\6.8.2\msvc2022_64\bin"
 if (-not (Test-Path $qtBin) -and $env:QT_ROOT_DIR) { $qtBin = Join-Path $env:QT_ROOT_DIR "bin" }
 if (-not (Test-Path $qtBin)) { $qtBin = "D:\seer\3dmaster\qt6\6.8.2\msvc2022_64\bin" }
@@ -13,6 +16,8 @@ $qtPlugins = Join-Path $projectRoot "qt6\6.8.2\msvc2022_64\plugins"
 if (-not (Test-Path $qtPlugins) -and $env:QT_ROOT_DIR) { $qtPlugins = Join-Path $env:QT_ROOT_DIR "plugins" }
 if (-not (Test-Path $qtPlugins)) { $qtPlugins = "D:\seer\3dmaster\qt6\6.8.2\msvc2022_64\plugins" }
 
+# Upstream default: <repo>/occt/win64/vc14/bin (CMake defaults to ../occt).
+# The absolute D:\ path below is a local-machine fallback only, not the upstream default.
 $occtBin = Join-Path $projectRoot "occt\win64\vc14\bin"
 if (-not (Test-Path $occtBin)) { $occtBin = "D:\seer\3dmaster\occt\win64\vc14\bin" }
 
@@ -222,6 +227,9 @@ $manifestLines = Get-ChildItem -Path $distDir -Recurse -File |
     Sort-Object
 [System.IO.File]::WriteAllLines($manifestPath, $manifestLines, (New-Object System.Text.UTF8Encoding($false)))
 
+# Does not copy the repo LICENSE, THIRD_PARTY_NOTICES.md, or third-party
+# license texts into dist. See THIRD_PARTY_NOTICES.md. This script does not
+# decide whether those texts must ship with the binaries.
 Write-Host "[6/6] Generating archives with .NET ZipFile API..."
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 

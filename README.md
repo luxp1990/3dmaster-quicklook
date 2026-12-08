@@ -1,7 +1,7 @@
 # 3dmaster-quicklook 🚀
 
-> **面向 Windows QuickLook 的高性能 3D / CAD 模型空格极速预览插件（基于 OpenCASCADE 内核）**  
-> **High-performance 3D / CAD preview plugin for Windows QuickLook, powered by OpenCASCADE (OCCT)**
+> **免费的 Windows QuickLook 插件：离线、轻量，不用打开重型 CAD，按空格即可预览 STEP / IGES 等模型（OpenCASCADE）**  
+> **Free QuickLook plugin for Windows: offline and lightweight — preview STEP / IGES and similar models with the spacebar, without opening a heavy CAD application (OpenCASCADE)**
 
 [🇨🇳 中文介绍](#-为什么做这个项目) | [🇺🇸 English](#-english)
 
@@ -20,17 +20,19 @@
 
 ## 💡 为什么做这个项目？
 
-我是一名**结构设计工程师**。在日常使用 **QuickLook** 搭配原有 3D 预览插件查看结构件和装配体时，经常遇到几个痛点：
+我是一名**独立 Windows 桌面工具开发者**。在资源管理器里用 **QuickLook** 看模型时，经常碰到这些情况：文件稍大就卡住，而 **STEP / IGES** 往往要先打开整套重型 CAD 才能看一眼。
+
 - 预览稍大一点的 CAD 模型就**软件卡死**或**加载极慢**；
+- 只为确认外形或装配，却得启动整套 CAD；
 - 看不到内部构造（**没有截面剖切图**）；
 - 装配件不能**隐藏单个零件**；
 - 模型**丢失原始颜色**，一片白模看不清配合关系。
 
-为了解决这些实际工程痛点，我基于 **OpenCASCADE (OCCT 8.0.0)** 几何内核开发了 **3dmaster-quicklook**，希望能帮到遇到同样问题的工程师和开发者。
+所以做了免费的 **3dmaster-quicklook**：基于 **OpenCASCADE (OCCT 8.0.0)**，作为 QuickLook 插件在本机**离线、轻量**地预览 **STEP / IGES** 等格式。不用打开重型 CAD，也不把文件送到云端转码。相对启动整套 CAD，这是看一眼模型的轻量做法。
 
 - **即装即用**：直接按照 QuickLook 标准插件方式（双击 `.qlplugin` 或解压便携包）即可安装使用。
 - **中英文支持**：界面支持 **中文 / English**，自动跟随 QuickLook / Windows 系统语言。
-- **欢迎交流**：如果你在使用中有任何建议、Bug 反馈或功能想法，欢迎在 [Issues](https://github.com/luxp1990/3dmaster-quicklook/issues) 或 [Discussions](https://github.com/luxp1990/3dmaster-quicklook/discussions) 中一起讨论！
+- **欢迎交流**：如果你在使用中有任何建议、Bug 反馈或功能想法，欢迎在 [Issues](https://github.com/luxp1990/3dmaster-quicklook/issues) 里讨论。
 
 ---
 
@@ -39,17 +41,19 @@
 ![3dmaster-quicklook STEP 预览效果](docs/images/preview-heart-stp.jpg)
 
 - ⚡ **空格极速预览不卡死**：采用独立守护进程（`3dmaster-preview`）+ Win32 原生嵌入（`HwndHost`）+ 后台子线程异步解析，大装配体离散计算不阻塞 QuickLook 宿主进程。
-- 🛠️ **全格式工业支持**：
+- 🛠️ **主要预览格式**（本机离线完成，不用打开重型 CAD）：
   - **STEP / STP** (`.step`, `.stp`)：完整装配体结构树、材质固有色渲染与拓扑实体解析。
   - **IGES / IGS** (`.iges`, `.igs`)：工业曲线曲面高保真缝合与几何特征呈现。
-  - **主流 3D 网格**：**glTF / GLB** (`.gltf`, `.glb`)、**3MF** (`.3mf`，支持多色与原型实例化)、**STL** (`.stl`)、**OBJ** (`.obj`)、**PLY** (`.ply`)、**OFF** (`.off`)。
-  - **西门子 UG/NX PRT** (`.prt`)：自动嗅探本机已安装的 UG/NX 版本进行静默转码与缓存；未安装 UG 或遇到不兼容高版本时，0.05 秒内安全降级提示，QuickLook 宿主绝不崩溃。
+  - **常见 3D 网格**：**glTF / GLB** (`.gltf`, `.glb`)、**3MF** (`.3mf`，支持多色与原型实例化)、**STL** (`.stl`)、**OBJ** (`.obj`)、**PLY** (`.ply`)、**OFF** (`.off`)。
+
+> **附注（不是主打格式）**：仅当本机已经装有 Siemens NX 时，可以尝试对 `.prt` 做本地转码；失败时会很快降级，QuickLook 不会因此崩溃。没有 NX 时，请从 CAD **导出 STEP** 再预览。本项目不提供云端转码。
+
 - 📐 **结构工程级交互视口**：
   - **动态截面剖切 (Section View)**：支持 X / Y / Z 三向平滑拖动剖切，快速查看内部装配关系。
   - **装配体零件树显隐**：支持单个零件独立勾选显隐、右键隔离显示、全显/全隐/反选。
   - **CAD 特征棱线与色彩**：支持材质固有色、顶点色、白模、法线着色切换，清晰勾勒 CAD 特征棱线。
   - **操作手感预设**：支持 **西门子 UG/NX**、**SolidWorks**、**通用模式** 一键切换，附带六向标准视图与正交/透视切换。
-- 📦 **100% 绿色自包含**：完整内置 VC++ 2015-2022、TBB、Qt6 与 OCCT 8.0 运行时，复制到纯净 Windows 10/11 电脑即可使用。
+- 📦 **离线、绿色自包含**：发行包内置 VC++ 2015-2022、TBB、Qt6 与 OCCT 8.0 运行时。复制到没有安装 CAD 的 Windows 10/11 上，即可离线预览 STEP / IGES，无需联网。
 
 ---
 
@@ -106,17 +110,43 @@
 
 ## 💻 编译构建
 
-- **环境依赖**：Windows 10 / 11 (x64)、Visual Studio 2022 (MSVC v143, C++17)、.NET 8.0 SDK、Qt 6.8.2 (MSVC 2022 64-bit)、OpenCASCADE Technology (OCCT) 8.0.0。
+插件工程的**目标框架**是 **.NET Framework 4.6.2（`net462`）**，与 QuickLook 宿主一致。编译这个工程用的是 **.NET SDK 7.0.x**（与 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 和 [Release 工作流](.github/workflows/release.yml) 相同）。SDK 7.0.x 用来构建 `net462` 项目，**不是**把插件改成 `net7.0` / `net8.0`。请不要按旧说明安装 “.NET 8.0 SDK” 后再把目标框架改掉。
+
+- **其他环境**：Windows 10 / 11 (x64)、Visual Studio 2022 (MSVC v143, C++17)、Qt 6.8.2 (MSVC 2022 64-bit)、OpenCASCADE Technology (OCCT) 8.0.0。
+- **子模块**：解析与渲染核心在 `core/`（[3dmaster-core](https://github.com/luxp1990/3dmaster-core)）。克隆时带上子模块，否则 CMake 找不到 `../core`。
+
 ```powershell
-# 1. 编译 3dmaster-preview 本地独立守护进程
+# 克隆（推荐）
+git clone --recurse-submodules https://github.com/luxp1990/3dmaster-quicklook.git
+
+# 已经克隆过、但 core/ 是空的：
+git submodule update --init
+```
+
+**依赖目录约定**（以仓库根目录为基准，不使用任何个人电脑上的绝对路径）：
+
+| 依赖 | 代码 / 脚本默认位置 | 说明 |
+| --- | --- | --- |
+| OCCT 8.0.0 | 仓库根目录 `occt/` | `3dmaster-preview/CMakeLists.txt` 在未传入 `-DOCCT_DIR` 时，先找 `3dmaster-preview/../occt`（即仓库根的 `occt/`），其次找 `3dmaster-preview/../../3dmaster/occt`。需要有 `occt/inc` 以及 `occt/win64/vc14/lib`、`occt/win64/vc14/bin`。 |
+| Qt 6.8.2 MSVC 2022 64-bit | 仓库根目录 `qt6/6.8.2/msvc2022_64/`，或环境变量 `QT_ROOT_DIR` | CMake 用 `find_package(Qt6)`，请把 kit 根目录放进 `CMAKE_PREFIX_PATH`（或设置 `Qt6_DIR`）。`pack-plugin.ps1` 先找上述仓库内目录的 `bin` 与 `plugins`，找不到再用 `QT_ROOT_DIR`。 |
+| core 子模块 | 仓库根目录 `core/` | `add_subdirectory(../core)`。用 `--recurse-submodules` 或 `git submodule update --init` 检出当前已经记录的提交，不要改子模块指针。 |
+
+`pack-plugin.ps1` 里如果还留有某台开发机的绝对路径，那只是本机兜底，**不是**上游默认布局，CI 也不会使用它。
+
+```powershell
+# 1. 编译 3dmaster-preview（把 Qt kit 指到本机的 6.8.2 msvc2022_64 目录）
 cd 3dmaster-preview
-cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake -B build -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_PREFIX_PATH="<Qt 6.8.2 msvc2022_64 根目录>"
+# OCCT 若不在仓库根 occt/，再加：-DOCCT_DIR="<OCCT 根目录>"
 cmake --build build --config Release
 
-# 2. 一键打包 .qlplugin 与便携 zip
+# 2. 打包 .qlplugin 与便携 zip（需要上一步的 exe，以及 Qt/OCCT 运行库目录）
 cd ..\QuickLook.Plugin.3DMaster
 .\pack-plugin.ps1
 ```
+
+第三方组件（OCCT，以及打包时可能带上的 Qt / TBB / FreeType / jemalloc 等）只作清单，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。该文件是草稿，不构成法律结论。
 
 ---
 
@@ -132,33 +162,38 @@ cd ..\QuickLook.Plugin.3DMaster
 
 ### Why I Built This
 
-I am a **mechanical / structural design engineer**. When using **QuickLook** with existing 3D preview plugins to inspect CAD parts and assemblies in daily work, I kept running into frustrating issues:
+I am an **independent Windows desktop tool developer**. When previewing models with **QuickLook** in File Explorer, two things kept getting in the way: larger files would stall, and **STEP / IGES** usually meant launching a full CAD application just to take a look.
+
 - **Freezing / crashing** and **slow loading** on medium-to-large CAD models;
+- Opening a heavy CAD system only to check a shape or an assembly;
 - **No section view** to inspect internal structures;
 - **No way to hide/isolate individual parts** in an assembly;
 - **Missing model colors** (everything rendered as plain white meshes).
 
-That motivated me to build **3dmaster-quicklook**, powered by the industrial-grade **OpenCASCADE (OCCT 8.0.0)** geometry kernel, hoping it helps others facing the same problems.
+So I built **3dmaster-quicklook**, a free QuickLook plugin powered by **OpenCASCADE (OCCT 8.0.0)**. It previews **STEP / IGES** and similar formats **offline, on this PC, and without opening a heavy CAD application** or uploading files for cloud transcoding. Compared with launching a full CAD system, it is the lightweight way to look at a model.
 
 - **Standard Plugin Installation**: Install it directly via QuickLook's standard `.qlplugin` installer or portable `.zip` — all runtime dependencies are self-contained.
 - **Bilingual UI (English & Chinese)**: Automatically follows QuickLook's / Windows' UI language.
-- **Feedback Welcome**: Feel free to share suggestions, bug reports, or ideas in [Issues](https://github.com/luxp1990/3dmaster-quicklook/issues) or [Discussions](https://github.com/luxp1990/3dmaster-quicklook/discussions)!
+- **Feedback Welcome**: Suggestions, bug reports, and ideas are welcome in [Issues](https://github.com/luxp1990/3dmaster-quicklook/issues).
 
 ### Key Features
 
 ![3dmaster-quicklook STEP preview](docs/images/preview-heart-stp.jpg)
 
 - ⚡ **Non-Blocking Native Preview**: Runs an isolated `3dmaster-preview` daemon embedded via Win32 `HwndHost` with asynchronous background parsing so QuickLook never freezes.
-- 🛠️ **Wide Format Support**:
+- 🛠️ **Primary formats** (offline, on this PC — no heavy CAD app):
   - **STEP / STP** (`.step`, `.stp`): Full assembly tree, native material/face colors, and B-Rep solid parsing.
   - **IGES / IGS** (`.iges`, `.igs`): High-fidelity curve/surface sewing (`ShapeFix`) and geometry preview.
-  - **3D Meshes**: **glTF / GLB** (`.gltf`, `.glb`), **3MF** (`.3mf`, with multi-color & instancing), **STL** (`.stl`), **OBJ** (`.obj`), **PLY** (`.ply`), **OFF** (`.off`).
-  - **Siemens NX / UG PRT** (`.prt`): Automatically detects local NX installations for silent conversion; degrades gracefully in < 0.05s without crashing if NX is not installed.
+  - **Common 3D meshes**: **glTF / GLB** (`.gltf`, `.glb`), **3MF** (`.3mf`, with multi-color & instancing), **STL** (`.stl`), **OBJ** (`.obj`), **PLY** (`.ply`), **OFF** (`.off`).
+
+> **Note (not a primary format):** If Siemens NX is already installed on this PC, `.prt` can be tried via local conversion. On failure the plugin backs off quickly and does not take QuickLook down with it. Without NX, **export STEP** and preview that. This project does not offer cloud transcoding.
+
 - 📐 **Engineering Viewport Controls**:
   - **Dynamic Section View**: Smooth X / Y / Z clipping planes to inspect internal structures.
   - **Assembly Tree**: Toggle individual part visibility, right-click to isolate, show all, hide all, or invert selection.
   - **CAD Edges & Shading**: Material color, vertex color, pure white, and normals modes, plus crisp CAD feature edges.
   - **Navigation Presets**: Switch between **Siemens NX (UG)**, **SolidWorks**, and **Generic** mouse controls, plus 6 standard orthographic views and perspective/orthographic toggle.
+- 📦 **Offline and self-contained**: The release bundles the VC++ 2015–2022, TBB, Qt 6, and OCCT 8.0 runtimes. Copy it to a Windows 10/11 PC with no CAD installed and preview STEP / IGES offline, with no network required.
 
 ### Installation
 
@@ -204,6 +239,12 @@ Please install or update the 3dmaster-quicklook 3D preview plugin for QuickLook 
 
 - 🔍 **[3dmaster-seer](https://github.com/luxp1990/3dmaster-seer)** — The companion 3D/CAD preview plugin for Windows **Seer**.
 
+### Building
+
+The plugin **targets `net462`** (.NET Framework 4.6.2, the same framework as the QuickLook host). The **SDK on the build machine** is **.NET SDK 7.0.x**, the same version [CI](.github/workflows/ci.yml) and the [Release workflow](.github/workflows/release.yml) install. That SDK compiles the `net462` project; do not retarget the plugin to `net7.0` or `net8.0`.
+
+Clone with the core submodule (`git clone --recurse-submodules`, or `git submodule update --init` when `core/` is empty). Put OCCT 8.0.0 at the repo-root `occt/` directory (`inc`, `win64/vc14/lib`, and `win64/vc14/bin`). When `-DOCCT_DIR` is omitted, CMake uses `../occt` relative to `3dmaster-preview/`. Point `find_package(Qt6)` at a Qt 6.8.2 MSVC 2022 64-bit kit with `CMAKE_PREFIX_PATH`. `pack-plugin.ps1` looks for `qt6/6.8.2/msvc2022_64` under the repo root, then `QT_ROOT_DIR`. Any absolute path still left in that script is a local-machine fallback, not the upstream default. Commands and the directory table are in [编译构建](#-编译构建).
+
 ### License
 
-Open-sourced under the [MIT License](LICENSE).
+Open-sourced under the [MIT License](LICENSE). Known third-party components (OCCT, and Qt / TBB / FreeType / jemalloc that packaging may include) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). That file is a draft and is not a legal conclusion.
