@@ -15,8 +15,7 @@ if sys.platform == "win32":
 else:
     EXE_PATH = os.path.join(BASE_DIR, '3dmaster-preview', 'build', '3dmaster-preview')
 
-TEST_MODEL = os.path.join(BASE_DIR, 'test_models', 'box.glb')
-TEST_STEP = os.path.join(BASE_DIR, 'test_models', 'main_assembly.stp')
+TEST_MODEL = os.path.join(BASE_DIR, 'test_model.stl')
 
 def get_env():
     env = os.environ.copy()
@@ -74,8 +73,8 @@ def test_protocol_and_cleared():
         print("[PASS] PING/PONG")
 
         send_cmd(handle, "ATTACH 0")
-        assert recv_line(handle, 3.0) == "ATTACHED"
-        print("[PASS] ATTACH")
+        assert recv_line(handle, 3.0) == "ATTACH_FAILED"
+        print("[PASS] Invalid ATTACH rejected")
 
         send_cmd(handle, f"LOAD 101 {TEST_MODEL}")
         loaded = recv_line(handle, 5.0)

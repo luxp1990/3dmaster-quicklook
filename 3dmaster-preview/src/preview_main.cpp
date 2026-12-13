@@ -109,10 +109,12 @@ int main(int argc, char* argv[]) {
     // 绑定 IPC 事件与视窗动作
     QObject::connect(&ipcServer, &IpcServer::sigAttachHwnd, &window, [&window, &ipcServer, isAttached, recordActivity](quint64 hwndVal) {
         HWND parentHwnd = reinterpret_cast<HWND>(hwndVal);
-        window.attachTo(parentHwnd);
-        *isAttached = (parentHwnd != nullptr);
+        const bool attached = window.attachTo(parentHwnd);
+        if (attached) {
+            *isAttached = true;
+        }
         recordActivity();
-        ipcServer.sendAttached(true);
+        ipcServer.sendAttached(attached);
     });
 
     QObject::connect(&ipcServer, &IpcServer::sigLoadModel, &window, [&window, recordActivity](uint64_t genId, const QString& path) {
@@ -163,8 +165,7 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(parentHwndOption)) {
         bool ok = false;
         quint64 parentVal = parser.value(parentHwndOption).toULongLong(&ok, 0);
-        if (ok && parentVal != 0) {
-            window.attachTo(reinterpret_cast<HWND>(parentVal));
+        if (ok && parentVal != 0 && window.attachTo(reinterpret_cast<HWND>(parentVal))) {
             *isAttached = true;
             recordActivity();
         }
