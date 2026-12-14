@@ -120,7 +120,9 @@ def test_idle_timeout():
         print("[TEST] Client disconnected. Waiting 5s for idle auto-exit (timeout set to 3s)...")
 
         # Wait for daemon to auto-quit
-        proc.wait(timeout=8.0)
+        exit_code = proc.wait(timeout=8.0)
+        if exit_code != 0:
+            raise RuntimeError(f"Daemon exited abnormally rather than closing cleanly: {exit_code}")
         print(f"[PASS] Daemon automatically exited on idle! Returncode: {proc.returncode}")
         return True
     finally:
