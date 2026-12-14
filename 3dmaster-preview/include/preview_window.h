@@ -17,7 +17,7 @@ public:
     explicit PreviewWindow(QWidget* parent = nullptr);
     ~PreviewWindow() override;
 
-    void attachTo(HWND parentHwnd);
+    bool attachTo(HWND parentHwnd);
     void resizeTo(int w, int h);
     void detachToIsland();
     void loadModel(uint64_t genId, const QString& path);

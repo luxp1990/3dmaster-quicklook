@@ -35,8 +35,14 @@ if (-not (Test-Path $previewExe)) {
 
 Write-Host "[1/6] Compiling QuickLook C# plugin project..."
 Push-Location $scriptDir
-dotnet build QuickLook.Plugin.3DMaster.csproj -c Release
-Pop-Location
+try {
+    dotnet build QuickLook.Plugin.3DMaster.csproj -c Release
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet build failed (exit code $LASTEXITCODE). Existing packages were not changed."
+    }
+} finally {
+    Pop-Location
+}
 
 if (Test-Path $distDir) {
     Remove-Item $distDir -Recurse -Force

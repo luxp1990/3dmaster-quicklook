@@ -78,16 +78,23 @@ PreviewWindow::~PreviewWindow() {
     }
 }
 
-void PreviewWindow::attachTo(HWND parentHwnd) {
-    m_parentHwnd = parentHwnd;
-    HWND myHwnd = reinterpret_cast<HWND>(winId());
-
+bool PreviewWindow::attachTo(HWND parentHwnd) {
     if (!parentHwnd || !::IsWindow(parentHwnd)) {
         qWarning() << "[PreviewWindow] Invalid parent HWND:" << parentHwnd;
-        return;
+        return false;
     }
 
-    ::SetParent(myHwnd, parentHwnd);
+    HWND myHwnd = reinterpret_cast<HWND>(winId());
+    // A successful SetParent can return nullptr when there was no previous
+    // parent. Distinguish that case from a Win32 failure.
+    ::SetLastError(ERROR_SUCCESS);
+    HWND previousParent = ::SetParent(myHwnd, parentHwnd);
+    const DWORD parentError = ::GetLastError();
+    if (!previousParent && parentError != ERROR_SUCCESS) {
+        qWarning() << "[PreviewWindow] SetParent failed:" << parentError;
+        return false;
+    }
+    m_parentHwnd = parentHwnd;
 
     LONG style = ::GetWindowLongW(myHwnd, GWL_STYLE);
     style |= WS_CHILD;
@@ -119,6 +126,7 @@ void PreviewWindow::attachTo(HWND parentHwnd) {
     if (m_sidebar) {
         m_sidebar->show();
     }
+    return true;
 }
 
 void PreviewWindow::resizeTo(int w, int h) {

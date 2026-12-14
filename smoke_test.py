@@ -1,146 +1,169 @@
+"""QuickLook native IPC smoke test; use --fixture-only without the Windows build."""
+
+import argparse
 import os
-import sys
-import time
-import subprocess
+from pathlib import Path
+import shutil
 import struct
+import subprocess
+import tempfile
+import time
+import uuid
 
-if sys.platform == "win32":
-    import win32file
-    import win32pipe
-    import pywintypes
+ROOT = Path(__file__).resolve().parent
+EXE_PATH = ROOT / "3dmaster-preview/build/Release/3dmaster-preview.exe"
+TEST_MODEL = ROOT / "test_model.stl"
 
-PIPE_NAME = r"\\.\pipe\3dmaster_quicklook"
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-if sys.platform == "win32":
-    EXE_PATH = os.path.join(BASE_DIR, '3dmaster-preview', 'build', 'Release', '3dmaster-preview.exe')
-else:
-    EXE_PATH = os.path.join(BASE_DIR, '3dmaster-preview', 'build', '3dmaster-preview')
 
-def verify_test_model(test_model):
-    print(f"[TEST] Verifying test model: {test_model}")
-    size = os.path.getsize(test_model)
-    if size < 84:
-        print(f"[FAIL] STL file too small: {size} bytes")
+def verify_test_model(model):
+    try:
+        size = model.stat().st_size
+        with model.open("rb") as stream:
+            header = stream.read(84)
+        if len(header) != 84:
+            return False
+        (triangles,) = struct.unpack_from("<I", header, 80)
+        return triangles > 0 and size == 84 + triangles * 50
+    except OSError:
         return False
 
-    with open(test_model, 'rb') as f:
-        f.read(80) # Skip header
-        num_triangles_bytes = f.read(4)
-        if len(num_triangles_bytes) != 4:
-            print("[FAIL] Could not read triangle count")
-            return False
 
-        num_triangles = struct.unpack('<I', num_triangles_bytes)[0]
-        expected_size = 84 + (num_triangles * 50)
+class PipeLines:
+    def __init__(self, read_available):
+        self._read_available = read_available
+        self._buffer = bytearray()
 
-        if size != expected_size:
-            print(f"[FAIL] STL size mismatch. Size: {size}, Expected: {expected_size}, Triangles: {num_triangles}")
-            return False
-
-        if num_triangles == 0:
-            print(f"[FAIL] STL has 0 triangles")
-            return False
-
-        print(f"[PASS] Model verified. Size: {size} bytes, Triangles: {num_triangles}")
-        return True
-
-def run_smoke_test():
-    test_model = os.path.abspath("test_model.stl")
-    if not os.path.exists(test_model):
-        print("FAIL: test_model.stl not found")
-        sys.exit(1)
-
-    if not verify_test_model(test_model):
-        sys.exit(1)
-
-    print(f"Running UI smoke test with model: {test_model}")
-
-    if not os.path.exists(EXE_PATH):
-        print(f"NOT RUN: executable not found at {EXE_PATH}. Cannot run headless preview.")
-        sys.exit(0)
-
-    env = os.environ.copy()
-
-    # Launch preview
-    print("Launching preview...")
-    proc = subprocess.Popen([EXE_PATH, "--pipe", "3dmaster_quicklook"],
-                            cwd=os.path.dirname(EXE_PATH),
-                            env=env)
-
-    # Wait for pipe to be ready
-    connected = False
-    handle = None
-    for attempt in range(20):
-        time.sleep(0.2)
-        try:
-            handle = win32file.CreateFile(
-                PIPE_NAME,
-                win32file.GENERIC_READ | win32file.GENERIC_WRITE,
-                0,
-                None,
-                win32file.OPEN_EXISTING,
-                0,
-                None
-            )
-            connected = True
-            print(f"[TEST] Connected to pipe on attempt {attempt+1}!")
-            break
-        except Exception as e:
-            pass
-
-    if not connected or not handle:
-        print("[FAIL] Could not connect to named pipe within 4 seconds!")
-        proc.kill()
-        sys.exit(1)
-
-    def send_cmd(cmd_str):
-        print(f"[IPC >>] {cmd_str.strip()}")
-        win32file.WriteFile(handle, (cmd_str.strip() + "\n").encode("utf-8"))
-
-    def recv_line(timeout_sec=5.0):
-        start = time.time()
-        buf = b""
-        while time.time() - start < timeout_sec:
-            hr, data = win32file.ReadFile(handle, 1024)
+    def read_line(self, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            end = self._buffer.find(b"\n")
+            if end >= 0:
+                line = self._buffer[:end]
+                del self._buffer[:end + 1]
+                return line.decode("utf-8").strip()
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Timed out waiting for native preview reply")
+            data = self._read_available()
             if data:
-                buf += data
-                if b"\n" in buf:
-                    line = buf.split(b"\n")[0].decode("utf-8").strip()
-                    print(f"[IPC <<] {line}")
-                    return line
-            time.sleep(0.05)
-        return None
+                self._buffer.extend(data)
+            else:
+                time.sleep(0.02)
 
+
+def run_preview(exe, rapid_switch=False):
+    import pywintypes
+    import win32file
+    import win32pipe
+
+    name = "3dmaster_quicklook_test_" + uuid.uuid4().hex
+    proc = subprocess.Popen([str(exe), "--pipe", name], cwd=exe.parent)
+    handle = None
     try:
-        # Load the real test model
-        send_cmd(f"LOAD 1 {test_model}")
-        loaded = recv_line(5.0)
+        deadline = time.monotonic() + 8
+        while True:
+            try:
+                handle = win32file.CreateFile(
+                    rf"\\.\pipe\{name}",
+                    win32file.GENERIC_READ | win32file.GENERIC_WRITE,
+                    0, None, win32file.OPEN_EXISTING, 0, None,
+                )
+                break
+            except pywintypes.error as err:
+                if err.winerror not in (2, 231):
+                    raise
+                if proc.poll() is not None:
+                    raise RuntimeError(f"Preview exited during startup ({proc.returncode})") from err
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Preview pipe did not become available") from err
+                time.sleep(0.05)
 
-        if not loaded or "LOADED 1 OK" not in loaded:
-            print(f"FAIL: Expected LOADED 1 OK, got {loaded}")
-            sys.exit(1)
+        def read_available():
+            _, available, _ = win32pipe.PeekNamedPipe(handle, 0)
+            if available:
+                return win32file.ReadFile(handle, min(available, 4096))[1]
+            if proc.poll() is not None:
+                raise RuntimeError(f"Preview exited while awaiting reply ({proc.returncode})")
+            return b""
 
-        print("PASS: Model loaded successfully.")
+        replies = PipeLines(read_available)
 
-        # Test QUIT
-        send_cmd("QUIT")
-        proc.wait(timeout=3.0)
-        print("PASS: Clean QUIT test passed! Process exited code:", proc.returncode)
+        def send(command):
+            win32file.WriteFile(handle, (command + "\n").encode("utf-8"))
 
-    except Exception as e:
-        print(f"FAIL: Exception: {e}")
-        proc.kill()
-        sys.exit(1)
+        def expect(expected):
+            actual = replies.read_line(8)
+            if actual != expected:
+                raise RuntimeError(f"Expected {expected!r}, got {actual!r}")
+
+        send("PING")
+        expect("PONG")
+        # The no-window smoke run must not mistake an invalid HWND for attachment.
+        send("ATTACH 0")
+        expect("ATTACH_FAILED")
+        send(f"LOAD 1 {TEST_MODEL}")
+        expect("LOADED 1 OK")
+
+        if rapid_switch:
+            # Check the newest generation receives a success reply. A tiny fixture
+            # cannot guarantee the previous load was still in progress.
+            with tempfile.TemporaryDirectory(prefix="quicklook-smoke-") as tmp:
+                second_model = Path(tmp) / "second model.stl"
+                shutil.copyfile(TEST_MODEL, second_model)
+                send(f"LOAD 2 {TEST_MODEL}")
+                send(f"LOAD 3 {second_model}")
+                reply = replies.read_line(8)
+                if reply.startswith("LOADED 2 "):
+                    reply = replies.read_line(8)
+                if reply != "LOADED 3 OK":
+                    raise RuntimeError(f"Latest model did not load: {reply!r}")
+                send("CLEAR")
+                expect("CLEARED")
+        else:
+            send("CLEAR")
+            expect("CLEARED")
+
+        send("QUIT")
+        result = proc.wait(timeout=5)
+        if result != 0:
+            raise RuntimeError(f"Preview exited with {result}")
     finally:
         try:
-            win32file.CloseHandle(handle)
-        except:
-            pass
-        if proc.poll() is None:
-            proc.kill()
+            if handle is not None:
+                win32file.CloseHandle(handle)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
 
-    print("PASS: Smoke test completed successfully")
-    sys.exit(0)
+
+def main(integration=False):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture-only", action="store_true", help="Validate the STL without starting the daemon")
+    parser.add_argument("--exe", type=Path, default=EXE_PATH, help="Path to a runnable Windows preview executable")
+    args = parser.parse_args()
+
+    if not verify_test_model(TEST_MODEL):
+        print(f"FAIL: Invalid or missing binary STL fixture: {TEST_MODEL}")
+        return 1
+    print("PASS: Binary STL fixture is valid.")
+    if args.fixture_only:
+        print("NOT RUN: Windows native preview (fixture-only mode).")
+        return 0
+    if os.name != "nt":
+        print("NOT RUN: Windows native preview requires Windows. Use --fixture-only for fixture validation.")
+        return 1
+    exe = args.exe.resolve()
+    if not exe.is_file():
+        print(f"NOT RUN: Native preview executable missing: {exe}")
+        return 1
+    try:
+        run_preview(exe, rapid_switch=integration)
+    except (OSError, ImportError, RuntimeError, subprocess.SubprocessError) as err:
+        print(f"FAIL: {err}")
+        return 1
+    print("PASS: Windows native preview IPC checks passed.")
+    return 0
+
 
 if __name__ == "__main__":
-    run_smoke_test()
+    raise SystemExit(main())
