@@ -34,7 +34,6 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         // 单飞重连控制
         private static Task _reconnectTask;
-        private static readonly object _reconnectLock = new object();
 
         // 会话恢复意图缓存（锁内更新）
         private static IntPtr _lastAttachHwnd = IntPtr.Zero;
@@ -112,13 +111,11 @@ namespace QuickLook.Plugin.ThreeDMaster
             _state = DaemonConnectionState.Reconnecting;
             int targetGen = unchecked(++_pipeGeneration);
 
-            lock (_reconnectLock)
-            {
-                if (_reconnectTask == null || _reconnectTask.IsCompleted)
-                {
-                    _reconnectTask = _ = Task.Run(() => DoReconnectWork(targetGen));
-                }
-            }
+            // A failure callback can request another connection before its task returns.
+            // Serialize attempts without losing that request. Caller holds _syncLock.
+            var previous = _reconnectTask ?? Task.CompletedTask;
+            _reconnectTask = previous.ContinueWith(_ => DoReconnectWork(targetGen),
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
 
         private static void DoReconnectWork(int currentGen)
@@ -126,6 +123,8 @@ namespace QuickLook.Plugin.ThreeDMaster
             Process oldProc = null;
             lock (_syncLock)
             {
+                if (_pipeGeneration != currentGen || _state != DaemonConnectionState.Reconnecting)
+                    return;
                 oldProc = _daemonProcess;
                 _daemonProcess = null;
             }
@@ -337,9 +336,9 @@ namespace QuickLook.Plugin.ThreeDMaster
                     return;
                 }
 
-                // 确保 DoReconnectWork 已退出，避免 TriggerReconnect_Locked 因 _reconnectTask 未完成而跳过启动
+                // Wait for the connection attempt before replacing its daemon.
                 Task prevReconnect;
-                lock (_reconnectLock)
+                lock (_syncLock)
                 {
                     prevReconnect = _reconnectTask;
                 }

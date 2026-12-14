@@ -71,6 +71,7 @@ PreviewWindow::PreviewWindow(QWidget* parent) : QWidget(parent) {
 
 PreviewWindow::~PreviewWindow() {
     cancelCurrentLoad();
+    if (m_workerThread) m_workerThread->wait(5000);
     detachToIsland();
     if (m_daemonIslandHwnd && ::IsWindow(m_daemonIslandHwnd)) {
         ::DestroyWindow(m_daemonIslandHwnd);
@@ -187,18 +188,16 @@ void PreviewWindow::resizeEvent(QResizeEvent* event) {
 }
 
 void PreviewWindow::cancelCurrentLoad() {
+    ++m_requestId;
+    m_loadPending = false;
     if (m_worker) {
         m_worker->requestCancel();
     }
     if (m_workerThread && m_workerThread->isRunning()) {
         m_workerThread->requestInterruption();
         m_workerThread->quit();
-        if (!m_workerThread->wait(5000)) {
-            qWarning() << "[PreviewWindow] Worker thread did not finish within 5000ms, detaching";
-        }
     }
     m_worker = nullptr;
-    m_workerThread = nullptr;
 }
 
 void PreviewWindow::clearDoc() {
@@ -220,6 +219,7 @@ void PreviewWindow::clearDoc() {
 
 void PreviewWindow::loadModel(uint64_t genId, const QString& path) {
     qInfo() << "[PreviewWindow] loadModel request: genId=" << genId << "path=" << path;
+    cancelCurrentLoad();
 
     // 若已经载入且完全相同
     if (m_model && m_loadedPath == path) {
@@ -231,8 +231,6 @@ void PreviewWindow::loadModel(uint64_t genId, const QString& path) {
         return;
     }
 
-    cancelCurrentLoad();
-
     m_currentGenId = genId;
     m_currentPath = path;
 
@@ -240,26 +238,36 @@ void PreviewWindow::loadModel(uint64_t genId, const QString& path) {
         m_widget->setLoading(true, master_i18n::tr("正在准备解析 3D 几何数据...", "Preparing to parse 3D geometry..."));
     }
 
+    m_loadPending = true;
+    startPendingLoad();
+}
+
+void PreviewWindow::startPendingLoad() {
+    // Keep only the latest request while the previous parser unwinds.
+    if (!m_loadPending || m_workerThread) return;
+    m_loadPending = false;
+    const auto requestId = m_requestId;
     m_workerThread = new QThread();
+    const auto& path = m_currentPath;
     m_worker = new ModelLoaderWorker(path);
     m_worker->moveToThread(m_workerThread);
 
     connect(m_workerThread, &QThread::started, m_worker, &ModelLoaderWorker::startLoading);
 
-    connect(m_worker, &ModelLoaderWorker::sigProgress, this, [this, genId](int pct, const QString& status) {
-        if (genId != m_currentGenId) return;
+    connect(m_worker, &ModelLoaderWorker::sigProgress, this, [this, requestId](int pct, const QString& status) {
+        if (requestId != m_requestId) return;
         if (m_widget) {
             m_widget->setLoading(true, QString("%1 (%2%)").arg(status).arg(pct));
         }
     });
 
-    connect(m_worker, &ModelLoaderWorker::sigFinished, this, [this, genId](ModelDataPtr model) {
-        if (genId != m_currentGenId) return;
+    connect(m_worker, &ModelLoaderWorker::sigFinished, this, [this, requestId](ModelDataPtr model) {
+        if (requestId != m_requestId) return;
         onModelLoaded(model);
     });
 
-    connect(m_worker, &ModelLoaderWorker::sigFailed, this, [this, genId](const QString& err) {
-        if (genId != m_currentGenId) return;
+    connect(m_worker, &ModelLoaderWorker::sigFailed, this, [this, requestId](const QString& err) {
+        if (requestId != m_requestId) return;
         onModelLoadFailed(err);
     });
 
@@ -269,6 +277,11 @@ void PreviewWindow::loadModel(uint64_t genId, const QString& path) {
     connect(m_worker, &ModelLoaderWorker::sigFailed, m_workerThread, &QThread::quit);
 
     connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connect(m_workerThread, &QThread::finished, this, [this] {
+        m_workerThread = nullptr;
+        m_worker = nullptr;
+        startPendingLoad();
+    });
     connect(m_workerThread, &QThread::finished, m_workerThread, &QObject::deleteLater);
 
     m_workerThread->start();
