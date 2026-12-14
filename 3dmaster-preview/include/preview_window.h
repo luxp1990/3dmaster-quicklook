@@ -37,6 +37,9 @@ private slots:
     void cancelCurrentLoad();
 
 private:
+    void startPendingLoad();
+    bool m_loadPending = false;
+    uint64_t m_requestId = 0;
     MasterWidget* m_widget = nullptr;
     MasterSidebar* m_sidebar = nullptr;
 
