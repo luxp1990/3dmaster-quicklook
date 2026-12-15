@@ -24,6 +24,13 @@ PreviewWindow::PreviewWindow(QWidget* parent) : QWidget(parent) {
         -32000, -32000, 10, 10,
         NULL, NULL, NULL, NULL);
 
+    // If a cancelled parser does not unwind within the grace period, it is
+    // detached so a hung model cannot block every later preview forever.
+    m_detachTimer = new QTimer(this);
+    m_detachTimer->setSingleShot(true);
+    m_detachTimer->setInterval(5000);
+    connect(m_detachTimer, &QTimer::timeout, this, &PreviewWindow::detachStaleThread);
+
     m_widget = new MasterWidget(this);
     m_sidebar = new MasterSidebar(this);
 
@@ -70,6 +77,8 @@ PreviewWindow::PreviewWindow(QWidget* parent) : QWidget(parent) {
 }
 
 PreviewWindow::~PreviewWindow() {
+    if (m_detachTimer)
+        m_detachTimer->stop();
     cancelCurrentLoad();
     if (m_workerThread) m_workerThread->wait(5000);
     detachToIsland();
@@ -196,8 +205,26 @@ void PreviewWindow::cancelCurrentLoad() {
     if (m_workerThread && m_workerThread->isRunning()) {
         m_workerThread->requestInterruption();
         m_workerThread->quit();
+        // Start the detach deadline once per stale thread: repeated rapid
+        // switches must not keep pushing it back.
+        if (m_detachTimer && !m_detachTimer->isActive())
+            m_detachTimer->start();
     }
     m_worker = nullptr;
+}
+
+void PreviewWindow::detachStaleThread() {
+    if (!m_workerThread || !m_workerThread->isRunning())
+        return;
+    // The parser ignored cancellation for the whole grace period. Detach
+    // it: its late result is already discarded by the requestId fence (so
+    // no terminal state is reported for it), the thread/worker recycle
+    // themselves via finished -> deleteLater, and the pending preview can
+    // finally start.
+    qWarning() << "[PreviewWindow] Parser thread did not stop within 5s; detaching it so later previews are not blocked";
+    m_workerThread = nullptr;
+    m_worker = nullptr;
+    startPendingLoad();
 }
 
 void PreviewWindow::clearDoc() {
@@ -277,7 +304,14 @@ void PreviewWindow::startPendingLoad() {
     connect(m_worker, &ModelLoaderWorker::sigFailed, m_workerThread, &QThread::quit);
 
     connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
-    connect(m_workerThread, &QThread::finished, this, [this] {
+    QThread* thread = m_workerThread;
+    connect(thread, &QThread::finished, this, [this, thread] {
+        // A detached stale thread finishing late must not clear the
+        // pointers of the preview that replaced it.
+        if (m_workerThread != thread)
+            return;
+        if (m_detachTimer)
+            m_detachTimer->stop();
         m_workerThread = nullptr;
         m_worker = nullptr;
         startPendingLoad();
