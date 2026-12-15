@@ -24,8 +24,37 @@ jobs:
     - name: Build C# Plugin
       run: dotnet build QuickLook.Plugin.3DMaster/QuickLook.Plugin.3DMaster.csproj
 
-    - name: Build C++ Preview
-      run: echo "NOT RUN - Cannot build 3dmaster-preview in standard CI without pre-compiled OCCT 8.0.0 and Qt6 binaries. Skipping build."
+    # Pure C# daemon reconnect scheduling test (net8.0 test host; the plugin
+    # itself stays net462 built with the 7.0.x SDK above).
+    - name: Setup .NET 8 for reconnect test
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Run reconnect test
+      run: dotnet run --project tests/reconnect/Reconnect.csproj
+
+    - name: Install Qt 6.8
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: '6.8.2'
+        host: 'windows'
+        target: 'desktop'
+        arch: 'win64_msvc2022_64'
+
+    # Compile the real preview_window.cpp + shared core (mesh-only,
+    # OCCT disabled) and run the preview-switch lifecycle test. The full
+    # OCCT 8.0.0 preview executable is still built by release.yml.
+    - name: Build and run C++ preview_switch test
+      shell: pwsh
+      run: |
+        cmake -S tests -B tests/build -G "Visual Studio 17 2022" -A x64
+        cmake --build tests/build --config Release --target preview_switch
+        if ($env:Qt6_DIR) {
+          $qtBin = Join-Path (Resolve-Path "$env:Qt6_DIR/../../..").Path "bin"
+          $env:PATH = "$qtBin;$env:PATH"
+        }
+        ctest --test-dir tests/build -C Release -V -R "^preview_switch$"
 
     - name: Setup Python
       uses: actions/setup-python@v5

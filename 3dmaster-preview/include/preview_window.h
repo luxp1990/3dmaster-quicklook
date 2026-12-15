@@ -10,6 +10,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QThread>
+#include <QTimer>
 
 class PreviewWindow : public QWidget {
     Q_OBJECT
@@ -38,6 +39,7 @@ private slots:
 
 private:
     void startPendingLoad();
+    void detachStaleThread();
     bool m_loadPending = false;
     uint64_t m_requestId = 0;
     MasterWidget* m_widget = nullptr;
@@ -50,6 +52,7 @@ private:
     QString m_loadedPath;
     ModelDataPtr m_model;
 
+    QTimer* m_detachTimer = nullptr;
     QPointer<QThread> m_workerThread;
     QPointer<ModelLoaderWorker> m_worker;
 };
