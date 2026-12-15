@@ -7,7 +7,7 @@ on:
 
 jobs:
   build_and_test:
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
     - uses: actions/checkout@v4
@@ -48,13 +48,17 @@ jobs:
     - name: Build and run C++ preview_switch test
       shell: pwsh
       run: |
+        $ErrorActionPreference = 'Stop'
         cmake -S tests -B tests/build -G "Visual Studio 17 2022" -A x64
+        if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
         cmake --build tests/build --config Release --target preview_switch
+        if ($LASTEXITCODE -ne 0) { throw "preview_switch build failed" }
         if ($env:Qt6_DIR) {
           $qtBin = Join-Path (Resolve-Path "$env:Qt6_DIR/../../..").Path "bin"
           $env:PATH = "$qtBin;$env:PATH"
         }
-        ctest --test-dir tests/build -C Release -V -R "^preview_switch$"
+        ctest --test-dir tests/build -C Release -V -R "^preview_switch$" --no-tests=error
+        if ($LASTEXITCODE -ne 0) { throw "preview_switch test failed" }
 
     - name: Setup Python
       uses: actions/setup-python@v5
