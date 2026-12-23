@@ -19,7 +19,7 @@ namespace QuickLook.Plugin.ThreeDMaster
     public static class DaemonClient
     {
         // 发版时由 release.yml 从 tag 自动改写
-        public const string PluginVersion = "1.2.8";
+        public const string PluginVersion = "1.2.9";
         private static readonly string PipeName = "3dmaster_quicklook_" + PluginVersion.Replace('.', '_') + "_" + Guid.NewGuid().ToString("N");
         private static readonly object _syncLock = new object();
 
