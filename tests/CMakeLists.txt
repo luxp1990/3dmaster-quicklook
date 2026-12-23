@@ -12,3 +12,24 @@ target_link_libraries(preview_switch PRIVATE 3dmaster_core user32)
 enable_testing()
 add_test(NAME preview_switch COMMAND preview_switch "${CMAKE_CURRENT_SOURCE_DIR}/../test_model.stl")
 set_tests_properties(preview_switch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+find_package(Qt6 REQUIRED COMPONENTS Network)
+add_executable(ipc_session ipc_session.cpp ../3dmaster-preview/src/ipc_server.cpp ../3dmaster-preview/include/ipc_server.h)
+target_include_directories(ipc_session PRIVATE ../3dmaster-preview/include)
+target_link_libraries(ipc_session PRIVATE Qt6::Core Qt6::Network)
+add_test(NAME ipc_session COMMAND ipc_session)
+
+# Exercise the production main/IPC/renderer together using a mesh-only core.
+add_executable(preview_daemon_ci
+  ../3dmaster-preview/src/preview_main.cpp ../3dmaster-preview/src/ipc_server.cpp
+  ../3dmaster-preview/src/preview_window.cpp ../3dmaster-preview/include/preview_window.h
+  ../3dmaster-preview/include/ipc_server.h)
+target_include_directories(preview_daemon_ci PRIVATE ../3dmaster-preview/include)
+target_compile_definitions(preview_daemon_ci PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(preview_daemon_ci PRIVATE 3dmaster_core Qt6::Network user32)
+add_executable(idle_disconnect idle_disconnect.cpp)
+target_compile_definitions(idle_disconnect PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(idle_disconnect PRIVATE Qt6::Core Qt6::Network user32)
+add_dependencies(idle_disconnect preview_daemon_ci)
+add_test(NAME idle_disconnect COMMAND idle_disconnect "$<TARGET_FILE:preview_daemon_ci>" "${CMAKE_CURRENT_SOURCE_DIR}/../test_model.stl")
+set_tests_properties(idle_disconnect PROPERTIES TIMEOUT 45)

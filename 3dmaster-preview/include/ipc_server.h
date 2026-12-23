@@ -15,14 +15,14 @@ public:
     bool start();
     void stop();
 
-    void sendAttached(bool ok);
+    void sendAttached(quint64 gen, bool ok);
     void sendLoaded(uint64_t genId, bool ok, const QString& errorMsg = QString());
     void sendCleared();
     void sendPong();
     void sendVersion();
 
 signals:
-    void sigAttachHwnd(quint64 hwnd);
+    void sigAttachHwnd(quint64 gen, quint64 hwnd);
     void sigLoadModel(uint64_t genId, const QString& path);
     void sigResize(int width, int height);
     void sigClearDoc();

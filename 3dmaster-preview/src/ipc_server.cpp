@@ -59,6 +59,8 @@ void IpcServer::onNewConnection() {
         m_clientSocket->disconnect();
         m_clientSocket->close();
         m_clientSocket->deleteLater();
+        m_clientSocket = nullptr;
+        emit sigClearDoc();
     }
 
     m_clientSocket = sock;
@@ -68,16 +70,18 @@ void IpcServer::onNewConnection() {
 }
 
 void IpcServer::onSocketDisconnected() {
+    if (!m_clientSocket || sender() != m_clientSocket) return;
     qInfo() << "[IpcServer] Client socket disconnected.";
     m_buffer.clear();
     if (m_clientSocket) {
         m_clientSocket->deleteLater();
         m_clientSocket = nullptr;
+        emit sigClearDoc(); // cancel and detach BEFORE accepting subsequent work
     }
 }
 
 void IpcServer::onReadyRead() {
-    if (!m_clientSocket) return;
+    if (!m_clientSocket || sender() != m_clientSocket) return;
 
     constexpr int kMaxBufferBytes = 64 * 1024;
     m_buffer.append(m_clientSocket->readAll());
@@ -114,12 +118,13 @@ void IpcServer::processCommandLine(const QString& line) {
     const QString cmd = tokens[0].toUpper();
 
     if (cmd == "ATTACH") {
-        if (tokens.size() >= 2) {
-            bool ok = false;
-            quint64 hwnd = tokens[1].toULongLong(&ok, 0); // supports 0x hex or decimal
-            if (ok) {
-                emit sigAttachHwnd(hwnd);
-            }
+        // Older protocol clients use ATTACH <hwnd> and expect an untagged reply.
+        if (tokens.size() == 2 || tokens.size() == 3) {
+            bool genOk = true, hwndOk = false;
+            const quint64 gen = tokens.size() == 3 ? tokens[1].toULongLong(&genOk, 10) : 0;
+            const quint64 hwnd = tokens.last().toULongLong(&hwndOk, 0);
+            if (genOk && hwndOk) emit sigAttachHwnd(gen, hwnd);
+            else sendAttached(gen, false);
         }
     } else if (cmd == "LOAD") {
         // Syntax: LOAD <generationId> <filePath...>
@@ -150,9 +155,11 @@ void IpcServer::processCommandLine(const QString& line) {
     }
 }
 
-void IpcServer::sendAttached(bool ok) {
+void IpcServer::sendAttached(quint64 gen, bool ok) {
     if (m_clientSocket && m_clientSocket->isValid()) {
-        QString msg = ok ? "ATTACHED\n" : "ATTACH_FAILED\n";
+        QString msg = ok ? "ATTACHED" : "ATTACH_FAILED";
+        if (gen) msg += QString(" %1").arg(gen);
+        msg += QLatin1Char('\n');
         m_clientSocket->write(msg.toUtf8());
         m_clientSocket->flush();
     }

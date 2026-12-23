@@ -20,7 +20,7 @@ namespace QuickLook.Plugin.ThreeDMaster
     {
         // 发版时由 release.yml 从 tag 自动改写
         public const string PluginVersion = "1.2.8";
-        private static readonly string PipeName = "3dmaster_quicklook_" + PluginVersion.Replace('.', '_');
+        private static readonly string PipeName = "3dmaster_quicklook_" + PluginVersion.Replace('.', '_') + "_" + Guid.NewGuid().ToString("N");
         private static readonly object _syncLock = new object();
 
         private static DaemonConnectionState _state = DaemonConnectionState.Dead;
@@ -31,6 +31,7 @@ namespace QuickLook.Plugin.ThreeDMaster
         private static CancellationTokenSource _cts;
         private static int _pipeGeneration;
         private static long _generationCounter;
+        private static bool _attached, _loaded, _reported;
 
         // 单飞重连控制
         private static Task _reconnectTask;
@@ -62,7 +63,15 @@ namespace QuickLook.Plugin.ThreeDMaster
 
         public static long NextGenerationId()
         {
-            return Interlocked.Increment(ref _generationCounter);
+            lock (_syncLock)
+            {
+                _lastLoadGenId = ++_generationCounter;
+                _lastAttachHwnd = IntPtr.Zero;
+                _lastLoadPath = null;
+                _lastResizeW = _lastResizeH = 0;
+                _attached = _loaded = _reported = false;
+                return _generationCounter;
+            }
         }
 
         public static void EnsureConnected()
@@ -130,19 +139,7 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
 
             // 锁外安全终止残留进程
-            if (oldProc != null)
-            {
-                try
-                {
-                    if (!oldProc.HasExited)
-                    {
-                        oldProc.Kill();
-                        oldProc.WaitForExit(500);
-                    }
-                    oldProc.Dispose();
-                }
-                catch { }
-            }
+            StopOwnedProcess(oldProc);
 
             // 锁外启动守护进程并重连管道（最多 5 次快速重试，单次间隔 50ms）
             NamedPipeClientStream newStream = null;
@@ -156,6 +153,8 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 try
                 {
+                    StopOwnedProcess(newProc);
+                    newProc = null;
                     newProc = StartDaemonProcess();
 
                     for (int retry = 0; retry < 6; retry++)
@@ -202,6 +201,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
             if (!connectSuccess)
             {
+                StopOwnedProcess(newProc);
                 string failedReason = null;
                 lock (_syncLock)
                 {
@@ -223,8 +223,9 @@ namespace QuickLook.Plugin.ThreeDMaster
 
             lock (_syncLock)
             {
-                if (_pipeGeneration != currentGen)
+                if (_pipeGeneration != currentGen || _state != DaemonConnectionState.Reconnecting)
                 {
+                    StopOwnedProcess(newProc);
                     // 已有更新的世代启动，丢弃当前连接
                     try { newWriter.Dispose(); } catch { }
                     try { newReader.Dispose(); } catch { }
@@ -241,6 +242,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                 _state = DaemonConnectionState.Connected;
 
                 // 提取需要重放的意图并在锁内写入，保证与 SendCommand 互斥及顺序性
+                _attached = _loaded = _reported = false;
                 IntPtr replayAttach = _lastAttachHwnd;
                 string replayLoadPath = _lastLoadPath;
                 long replayLoadGen = _lastLoadGenId;
@@ -251,7 +253,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                 {
                     if (replayAttach != IntPtr.Zero)
                     {
-                        newWriter.WriteLine($"ATTACH 0x{replayAttach.ToInt64():X}");
+                        newWriter.WriteLine($"ATTACH {replayLoadGen} 0x{replayAttach.ToInt64():X}");
                     }
                     if (!string.IsNullOrEmpty(replayLoadPath))
                     {
@@ -310,25 +312,35 @@ namespace QuickLook.Plugin.ThreeDMaster
                 if (string.IsNullOrEmpty(remoteVersion))
                     return;
 
-                if (string.Equals(remoteVersion, PluginVersion, StringComparison.Ordinal))
+                int mismatchCount;
+                lock (_syncLock)
                 {
-                    Interlocked.Exchange(ref _versionMismatchCount, 0);
-                    return;
+                    if (_pipeGeneration != expectedGen || _state != DaemonConnectionState.Connected)
+                        return;
+                    if (string.Equals(remoteVersion, PluginVersion, StringComparison.Ordinal))
+                    {
+                        _versionMismatchCount = 0;
+                        return;
+                    }
+                    mismatchCount = ++_versionMismatchCount;
                 }
 
                 Debug.WriteLine($"[DaemonClient] Daemon version mismatch: expected '{PluginVersion}', got '{remoteVersion}'.");
 
-                int mismatchCount = Interlocked.Increment(ref _versionMismatchCount);
                 if (mismatchCount > 2)
                 {
                     string failedReason = null;
+                    Process owned = null;
                     lock (_syncLock)
                     {
-                        if (_pipeGeneration == expectedGen)
+                        if (_pipeGeneration == expectedGen && _state == DaemonConnectionState.Connected)
                         {
+                            owned = _daemonProcess;
+                            _daemonProcess = null;
                             failedReason = MarkDeadCore_Locked($"Daemon version mismatch exceeded retry limit: expected {PluginVersion}, got {remoteVersion}");
                         }
                     }
+                    StopOwnedProcess(owned);
                     if (failedReason != null)
                     {
                         ConnectionFailed?.Invoke(failedReason);
@@ -349,46 +361,30 @@ namespace QuickLook.Plugin.ThreeDMaster
 
                 lock (_syncLock)
                 {
-                    if (_pipeGeneration != expectedGen)
+                    if (_pipeGeneration != expectedGen || _state != DaemonConnectionState.Connected)
                         return;
 
                     MarkDeadCore_Locked($"Daemon version mismatch: expected {PluginVersion}, got {remoteVersion}");
-                    _daemonProcess = null;
-                }
-
-                try
-                {
-                    foreach (Process proc in Process.GetProcessesByName("3dmaster-preview"))
-                    {
-                        try
-                        {
-                            if (!proc.HasExited)
-                            {
-                                proc.Kill();
-                                proc.WaitForExit(500);
-                            }
-                        }
-                        catch { }
-                        finally
-                        {
-                            try { proc.Dispose(); } catch { }
-                        }
-                    }
-                }
-                catch { }
-
-                lock (_syncLock)
-                {
-                    if (_pipeGeneration == expectedGen && _state == DaemonConnectionState.Dead)
-                    {
-                        TriggerReconnect_Locked();
-                    }
+                    // The reconnect worker takes the original Process.Start handle.
+                    // Never look up or terminate daemons by name or PID.
+                    TriggerReconnect_Locked();
                 }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[DaemonClient] VerifyDaemonVersionAsync error: {ex.Message}");
             }
+        }
+
+        private static void StopOwnedProcess(Process process)
+        {
+            if (process == null) return;
+            try
+            {
+                if (!process.HasExited) { process.Kill(); process.WaitForExit(500); }
+            }
+            catch (Exception ex) { Debug.WriteLine(ex.Message); }
+            finally { process.Dispose(); }
         }
 
         private static Process StartDaemonProcess()
@@ -433,39 +429,42 @@ namespace QuickLook.Plugin.ThreeDMaster
             return localExe;
         }
 
-        public static void SendAttach(IntPtr hwnd)
+        public static void SendAttach(IntPtr hwnd, long generationId)
         {
             lock (_syncLock)
             {
+                if (generationId != _lastLoadGenId) return;
                 _lastAttachHwnd = hwnd;
+                SendCommand($"ATTACH {generationId} 0x{hwnd.ToInt64():X}");
             }
-            SendCommand($"ATTACH 0x{hwnd.ToInt64():X}");
         }
 
         public static void SendLoad(string filePath, long generationId)
         {
             lock (_syncLock)
             {
+                if (generationId != _lastLoadGenId) return;
                 _lastLoadPath = filePath;
-                _lastLoadGenId = generationId;
+                SendCommand($"LOAD {generationId} {filePath}");
             }
-            SendCommand($"LOAD {generationId} {filePath}");
         }
 
-        public static void SendResize(int width, int height)
+        public static void SendResize(int width, int height, long generationId)
         {
             lock (_syncLock)
             {
+                if (generationId != _lastLoadGenId) return;
                 _lastResizeW = width;
                 _lastResizeH = height;
+                SendCommand($"RESIZE {width} {height}");
             }
-            SendCommand($"RESIZE {width} {height}");
         }
 
-        public static void SendClear()
+        public static void SendClear(long generationId)
         {
             lock (_syncLock)
             {
+                if (generationId <= 0 || generationId != _lastLoadGenId) return;
                 _lastAttachHwnd = IntPtr.Zero;
                 _lastLoadPath = null;
                 _lastLoadGenId = 0;
@@ -474,15 +473,16 @@ namespace QuickLook.Plugin.ThreeDMaster
                     // 未连接时没有可清的远端状态，不要为了发 CLEAR 反而把守护进程重新拉起来
                     return;
                 }
+                SendCommand("CLEAR");
             }
-            SendCommand("CLEAR");
         }
 
-        public static bool SendClearWait(int timeoutMs = 200)
+        public static bool SendClearWait(long generationId, int timeoutMs = 200)
         {
             TaskCompletionSource<bool> tcs;
             lock (_syncLock)
             {
+                if (generationId != _lastLoadGenId) return false;
                 _lastAttachHwnd = IntPtr.Zero;
                 _lastLoadPath = null;
                 _lastLoadGenId = 0;
@@ -492,9 +492,8 @@ namespace QuickLook.Plugin.ThreeDMaster
                 }
                 tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _clearedTcs = tcs;
+                SendCommand("CLEAR");
             }
-
-            SendCommand("CLEAR");
 
             try
             {
@@ -562,6 +561,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                         TaskCompletionSource<bool> tcs;
                         lock (_syncLock)
                         {
+                            if (boundGeneration != _pipeGeneration) continue;
                             tcs = _clearedTcs;
                             _clearedTcs = null;
                         }
@@ -572,33 +572,20 @@ namespace QuickLook.Plugin.ThreeDMaster
                         TaskCompletionSource<string> tcs;
                         lock (_syncLock)
                         {
+                            if (boundGeneration != _pipeGeneration) continue;
                             tcs = _versionTcs;
                             _versionTcs = null;
                         }
                         tcs?.TrySetResult(parts[1]);
                     }
-                    else if (cmd == "LOADED" && parts.Length >= 3)
+                    else if (parts.Length >= 2 && long.TryParse(parts[1], out long genId))
                     {
-                        if (long.TryParse(parts[1], out long genId))
-                        {
-                            bool isLatestGen = true;
-                            lock (_syncLock)
-                            {
-                                // 世代保护：若已被更新的 LOAD 覆盖，直接丢弃
-                                if (_lastLoadGenId != 0 && genId != _lastLoadGenId)
-                                {
-                                    isLatestGen = false;
-                                }
-                            }
-
-                            if (isLatestGen)
-                            {
-                                bool ok = parts[2].Equals("OK", StringComparison.OrdinalIgnoreCase);
-                                string err = (!ok && parts.Length > 3) ? string.Join(" ", parts, 3, parts.Length - 3) : null;
-                                // 锁外派发回调，杜绝死锁
-                                _ = Task.Run(() => ModelLoadFinished?.Invoke(genId, ok, err));
-                            }
-                        }
+                        bool? result;
+                        string error;
+                        lock (_syncLock)
+                            result = RecordReply(boundGeneration, genId, cmd, parts, out error);
+                        if (result.HasValue)
+                            ModelLoadFinished?.Invoke(genId, result.Value, error);
                     }
                 }
             }
@@ -624,6 +611,24 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
         }
 
+        // Caller holds _syncLock. A reply belongs to one pipe and one preview.
+        internal static bool? RecordReply(int pipe, long gen, string cmd, string[] parts, out string error)
+        {
+            error = null;
+            if (pipe != _pipeGeneration || gen <= 0 || gen != _lastLoadGenId || _reported) return null;
+            if (cmd == "ATTACH_FAILED") error = "Preview window could not be attached";
+            else if (cmd == "ATTACHED") _attached = true;
+            else if (cmd == "LOADED" && parts.Length >= 3)
+            {
+                if (parts[2] == "OK") _loaded = true;
+                else error = parts.Length > 3 ? string.Join(" ", parts, 3, parts.Length - 3) : "Model load failed";
+            }
+            else return null;
+            if (error == null && !(_attached && _loaded)) return null;
+            _reported = true;
+            return error == null;
+        }
+
         public static void KillProcess()
         {
             Process procToKill = null;
@@ -631,6 +636,8 @@ namespace QuickLook.Plugin.ThreeDMaster
             lock (_syncLock)
             {
                 failedReason = MarkDeadCore_Locked("Explicit KillProcess");
+                ++_pipeGeneration;
+                _lastLoadGenId = 0;
                 procToKill = _daemonProcess;
                 _daemonProcess = null;
                 _lastAttachHwnd = IntPtr.Zero;
@@ -642,19 +649,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                 ConnectionFailed?.Invoke(failedReason);
             }
 
-            if (procToKill != null)
-            {
-                try
-                {
-                    if (!procToKill.HasExited)
-                    {
-                        procToKill.Kill();
-                        procToKill.WaitForExit(500);
-                    }
-                    procToKill.Dispose();
-                }
-                catch { }
-            }
+            StopOwnedProcess(procToKill);
         }
     }
 }
