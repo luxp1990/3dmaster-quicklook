@@ -10,6 +10,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QtCore/qt_windows.h>
+#include <memory>
 
 static QMutex g_qtLogMutex;
 
@@ -107,14 +108,14 @@ int main(int argc, char* argv[]) {
     QObject::connect(&ipcServer, &IpcServer::sigActivity, recordActivity);
 
     // 绑定 IPC 事件与视窗动作
-    QObject::connect(&ipcServer, &IpcServer::sigAttachHwnd, &window, [&window, &ipcServer, isAttached, recordActivity](quint64 hwndVal) {
+    QObject::connect(&ipcServer, &IpcServer::sigAttachHwnd, &window, [&window, &ipcServer, isAttached, recordActivity](quint64 gen, quint64 hwndVal) {
         HWND parentHwnd = reinterpret_cast<HWND>(hwndVal);
         const bool attached = window.attachTo(parentHwnd);
         if (attached) {
             *isAttached = true;
         }
         recordActivity();
-        ipcServer.sendAttached(attached);
+        ipcServer.sendAttached(gen, attached);
     });
 
     QObject::connect(&ipcServer, &IpcServer::sigLoadModel, &window, [&window, recordActivity](uint64_t genId, const QString& path) {

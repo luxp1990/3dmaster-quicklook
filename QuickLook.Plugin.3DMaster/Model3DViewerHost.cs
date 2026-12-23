@@ -111,6 +111,7 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
         }
 
+        internal long GenerationId { get; set; }
         private bool _isDestroying = false;
         private int _lastW = 0;
         private int _lastH = 0;
@@ -150,7 +151,7 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 _lastW = initialW;
                 _lastH = initialH;
-                DaemonClient.SendAttach(hwnd);
+                DaemonClient.SendAttach(hwnd, GenerationId);
             }
 
             return new HandleRef(this, hwnd);
@@ -165,7 +166,7 @@ namespace QuickLook.Plugin.ThreeDMaster
             // 1. 同步发出 CLEAR 并等待守护进程将 GL 窗口移至孤岛（最多等 200ms）
             try
             {
-                DaemonClient.SendClearWait(200);
+                DaemonClient.SendClearWait(GenerationId, 200);
             }
             catch (Exception ex)
             {
@@ -220,7 +221,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                 _lastW = newW;
                 _lastH = newH;
                 SetWindowPos(Handle, IntPtr.Zero, 0, 0, newW, newH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                DaemonClient.SendResize(newW, newH);
+                DaemonClient.SendResize(newW, newH, GenerationId);
             }
         }
 

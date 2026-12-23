@@ -70,15 +70,16 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 DaemonClient.EnsureConnected();
 
+                long genId = DaemonClient.NextGenerationId();
                 _host = new Model3DViewerHost
                 {
+                    GenerationId = genId,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
-                context.ViewerContent = _host;
+                var host = _host;
                 context.Title = Path.GetFileName(path);
 
-                long genId = DaemonClient.NextGenerationId();
                 bool callbackFired = false;
 
                 _loadCallback = (finishedGenId, ok, errMsg) =>
@@ -91,6 +92,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                     {
                         disp.BeginInvoke(new Action(() =>
                         {
+                            if (!ReferenceEquals(_host, host)) return;
                             context.IsBusy = false;
                             if (!ok && !string.IsNullOrEmpty(errMsg))
                             {
@@ -112,6 +114,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                     var disp = _host?.Dispatcher ?? Application.Current?.Dispatcher;
                     Action applyUi = () =>
                     {
+                        if (!ReferenceEquals(_host, host)) return;
                         context.IsBusy = false;
                         bool isZh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
                             .Equals("zh", StringComparison.OrdinalIgnoreCase);
@@ -134,6 +137,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
                 DaemonClient.ModelLoadFinished += _loadCallback;
                 DaemonClient.ConnectionFailed += _connectionFailedCallback;
+                context.ViewerContent = _host;
                 DaemonClient.SendLoad(path, genId);
 
                 // 5秒守护进程状态看门狗：防止后台异常退出导致前台无限转圈（兜底）
