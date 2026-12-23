@@ -51,6 +51,7 @@ Check(Feed(g, "LOADED 1 OK") == null);
 var fresh = DaemonClient.NextGenerationId();
 Check(Feed(g, "ATTACHED") == null && Feed(fresh, "ATTACHED", pipe - 1) == null);
 Check(!DaemonClient.SendClearWait(g, 0)); // destruction of an old HWND after switch
+DaemonClient.SendClear(g); // stale plugin-level cleanup must also be ignored
 Check(Feed(fresh, "LOADED 2 OK") == null);
 Check(Feed(fresh, "ATTACHED") == true);
 Check(Feed(fresh, "ATTACHED") == null);
@@ -58,7 +59,7 @@ g = DaemonClient.NextGenerationId();
 Check(Feed(g, "ATTACHED") == null && Feed(g, "LOADED 3 ERROR invalid model") == false);
 g = DaemonClient.NextGenerationId();
 Check(Feed(g, "ATTACHED") == null && Feed(g, "LOADED 4 OK") == true);
-DaemonClient.SendClear();
+DaemonClient.SendClear(g);
 Check(Feed(g, "ATTACHED") == null);
 Console.WriteLine("Tagged attach/load replies passed");
 

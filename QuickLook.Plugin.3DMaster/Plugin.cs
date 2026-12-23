@@ -22,6 +22,7 @@ namespace QuickLook.Plugin.ThreeDMaster
         };
 
         private Model3DViewerHost _host;
+        private long _generation;
         private Action<long, bool, string> _loadCallback;
         private Action<string> _connectionFailedCallback;
 
@@ -70,7 +71,7 @@ namespace QuickLook.Plugin.ThreeDMaster
             {
                 DaemonClient.EnsureConnected();
 
-                long genId = DaemonClient.NextGenerationId();
+                long genId = _generation = DaemonClient.NextGenerationId();
                 _host = new Model3DViewerHost
                 {
                     GenerationId = genId,
@@ -181,10 +182,9 @@ namespace QuickLook.Plugin.ThreeDMaster
                 _host.Dispose();
                 _host = null;
             }
-            else
-            {
-                DaemonClient.SendClear();
-            }
+            // No unscoped CLEAR when an older or never-shown host is cleaned up.
+            DaemonClient.SendClear(_generation);
+            _generation = 0;
         }
     }
 }

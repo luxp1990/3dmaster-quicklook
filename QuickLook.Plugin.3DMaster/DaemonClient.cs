@@ -312,22 +312,28 @@ namespace QuickLook.Plugin.ThreeDMaster
                 if (string.IsNullOrEmpty(remoteVersion))
                     return;
 
-                if (string.Equals(remoteVersion, PluginVersion, StringComparison.Ordinal))
+                int mismatchCount;
+                lock (_syncLock)
                 {
-                    Interlocked.Exchange(ref _versionMismatchCount, 0);
-                    return;
+                    if (_pipeGeneration != expectedGen || _state != DaemonConnectionState.Connected)
+                        return;
+                    if (string.Equals(remoteVersion, PluginVersion, StringComparison.Ordinal))
+                    {
+                        _versionMismatchCount = 0;
+                        return;
+                    }
+                    mismatchCount = ++_versionMismatchCount;
                 }
 
                 Debug.WriteLine($"[DaemonClient] Daemon version mismatch: expected '{PluginVersion}', got '{remoteVersion}'.");
 
-                int mismatchCount = Interlocked.Increment(ref _versionMismatchCount);
                 if (mismatchCount > 2)
                 {
                     string failedReason = null;
                     Process owned = null;
                     lock (_syncLock)
                     {
-                        if (_pipeGeneration == expectedGen)
+                        if (_pipeGeneration == expectedGen && _state == DaemonConnectionState.Connected)
                         {
                             owned = _daemonProcess;
                             _daemonProcess = null;
@@ -355,7 +361,7 @@ namespace QuickLook.Plugin.ThreeDMaster
 
                 lock (_syncLock)
                 {
-                    if (_pipeGeneration != expectedGen)
+                    if (_pipeGeneration != expectedGen || _state != DaemonConnectionState.Connected)
                         return;
 
                     MarkDeadCore_Locked($"Daemon version mismatch: expected {PluginVersion}, got {remoteVersion}");
@@ -454,10 +460,11 @@ namespace QuickLook.Plugin.ThreeDMaster
             }
         }
 
-        public static void SendClear()
+        public static void SendClear(long generationId)
         {
             lock (_syncLock)
             {
+                if (generationId <= 0 || generationId != _lastLoadGenId) return;
                 _lastAttachHwnd = IntPtr.Zero;
                 _lastLoadPath = null;
                 _lastLoadGenId = 0;
@@ -642,19 +649,7 @@ namespace QuickLook.Plugin.ThreeDMaster
                 ConnectionFailed?.Invoke(failedReason);
             }
 
-            if (procToKill != null)
-            {
-                try
-                {
-                    if (!procToKill.HasExited)
-                    {
-                        procToKill.Kill();
-                        procToKill.WaitForExit(500);
-                    }
-                    procToKill.Dispose();
-                }
-                catch { }
-            }
+            StopOwnedProcess(procToKill);
         }
     }
 }
