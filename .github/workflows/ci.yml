@@ -34,6 +34,9 @@ jobs:
     - name: Run reconnect test
       run: dotnet run --project tests/reconnect/Reconnect.csproj
 
+    - name: Run plugin folder cleaner test
+      run: dotnet run --project tests/cleaner/Cleaner.csproj
+
     - name: Install Qt 6.8
       uses: jurplel/install-qt-action@v4
       with:

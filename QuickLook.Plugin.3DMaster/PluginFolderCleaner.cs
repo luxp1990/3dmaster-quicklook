@@ -13,6 +13,15 @@ namespace QuickLook.Plugin.ThreeDMaster
             try
             {
                 string pluginDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                Clean(pluginDir);
+            }
+            catch { }
+        }
+
+        public static void Clean(string pluginDir)
+        {
+            try
+            {
                 if (string.IsNullOrEmpty(pluginDir) || !Directory.Exists(pluginDir))
                     return;
 
@@ -37,7 +46,15 @@ namespace QuickLook.Plugin.ThreeDMaster
                 string baseDir = pluginDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                                  + Path.DirectorySeparatorChar;
 
-                foreach (string filePath in Directory.EnumerateFiles(pluginDir, "*", SearchOption.AllDirectories))
+                // EnumerateFiles(..., AllDirectories) follows directory junctions and
+                // symlinks, while returned paths still start with pluginDir. Skip
+                // nested reparse points so cleanup cannot delete files outside the
+                // plugin folder. The plugin root itself may be a junction (Microsoft
+                // Store / MSIX installs) and is still cleaned.
+                var files = new List<string>();
+                CollectFilesSkippingNestedReparsePoints(pluginDir, files, isRoot: true);
+
+                foreach (string filePath in files)
                 {
                     if (!filePath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -74,6 +91,38 @@ namespace QuickLook.Plugin.ThreeDMaster
                 }
             }
             catch { }
+        }
+
+        private static void CollectFilesSkippingNestedReparsePoints(string dir, List<string> sink, bool isRoot)
+        {
+            if (!isRoot && IsReparsePoint(dir))
+                return;
+
+            foreach (string file in Directory.EnumerateFiles(dir))
+            {
+                if (IsReparsePoint(file))
+                    continue;
+                sink.Add(file);
+            }
+
+            foreach (string sub in Directory.EnumerateDirectories(dir))
+            {
+                if (IsReparsePoint(sub))
+                    continue;
+                CollectFilesSkippingNestedReparsePoints(sub, sink, isRoot: false);
+            }
+        }
+
+        private static bool IsReparsePoint(string path)
+        {
+            try
+            {
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            }
+            catch
+            {
+                return true;
+            }
         }
     }
 }
