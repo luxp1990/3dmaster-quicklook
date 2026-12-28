@@ -139,9 +139,17 @@ void IpcServer::processCommandLine(const QString& line) {
         }
     } else if (cmd == "RESIZE") {
         if (tokens.size() >= 3) {
-            int w = tokens[1].toInt();
-            int h = tokens[2].toInt();
-            emit sigResize(w, h);
+            bool wOk = false, hOk = false;
+            const int w = tokens[1].toInt(&wOk);
+            const int h = tokens[2].toInt(&hOk);
+            // Preview windows are far below this; reject parse failures, zeros,
+            // negatives, and oversized values before they reach window geometry.
+            constexpr int kMaxResize = 16384;
+            if (wOk && hOk && w > 0 && h > 0 && w <= kMaxResize && h <= kMaxResize) {
+                emit sigResize(w, h);
+            } else {
+                qWarning() << "[IpcServer] Ignoring invalid RESIZE:" << line;
+            }
         }
     } else if (cmd == "CLEAR") {
         emit sigClearDoc();

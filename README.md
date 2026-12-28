@@ -108,45 +108,25 @@
 
 ---
 
-## 💻 编译构建
+## 💻 从源码构建
 
-插件工程的**目标框架**是 **.NET Framework 4.6.2（`net462`）**，与 QuickLook 宿主一致。编译这个工程用的是 **.NET SDK 7.0.x**（与 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 和 [Release 工作流](.github/workflows/release.yml) 相同）。SDK 7.0.x 用来构建 `net462` 项目，**不是**把插件改成 `net7.0` / `net8.0`。请不要按旧说明安装 “.NET 8.0 SDK” 后再把目标框架改掉。
-
-- **其他环境**：Windows 10 / 11 (x64)、Visual Studio 2022 (MSVC v143, C++17)、Qt 6.8.2 (MSVC 2022 64-bit)、OpenCASCADE Technology (OCCT) 8.0.0。
-- **子模块**：解析与渲染核心在 `core/`（[3dmaster-core](https://github.com/luxp1990/3dmaster-core)）。克隆时带上子模块，否则 CMake 找不到 `../core`。
+本项目是免费开源软件。从源码构建需要 Windows 10/11 x64、Visual Studio 2022（MSVC v143）、Qt 6.8.2（MSVC 2022 64-bit）、OCCT 8.0.0，以及 .NET SDK 7.0.x。插件目标框架是 `net462`，与 QuickLook 宿主一致；SDK 7.0.x 只用来编译该目标，请不要把插件改成 `net7.0` / `net8.0`。
 
 ```powershell
-# 克隆（推荐）
 git clone --recurse-submodules https://github.com/luxp1990/3dmaster-quicklook.git
+cd 3dmaster-quicklook\3dmaster-preview
 
-# 已经克隆过、但 core/ 是空的：
-git submodule update --init
-```
-
-**依赖目录约定**（以仓库根目录为基准，不使用任何个人电脑上的绝对路径）：
-
-| 依赖 | 代码 / 脚本默认位置 | 说明 |
-| --- | --- | --- |
-| OCCT 8.0.0 | 仓库根目录 `occt/` | `3dmaster-preview/CMakeLists.txt` 在未传入 `-DOCCT_DIR` 时，先找 `3dmaster-preview/../occt`（即仓库根的 `occt/`），其次找 `3dmaster-preview/../../3dmaster/occt`。需要有 `occt/inc` 以及 `occt/win64/vc14/lib`、`occt/win64/vc14/bin`。 |
-| Qt 6.8.2 MSVC 2022 64-bit | 仓库根目录 `qt6/6.8.2/msvc2022_64/`，或环境变量 `QT_ROOT_DIR` | CMake 用 `find_package(Qt6)`，请把 kit 根目录放进 `CMAKE_PREFIX_PATH`（或设置 `Qt6_DIR`）。`pack-plugin.ps1` 先找上述仓库内目录的 `bin` 与 `plugins`，找不到再用 `QT_ROOT_DIR`。 |
-| core 子模块 | 仓库根目录 `core/` | `add_subdirectory(../core)`。用 `--recurse-submodules` 或 `git submodule update --init` 检出当前已经记录的提交，不要改子模块指针。 |
-
-`pack-plugin.ps1` 里如果还留有某台开发机的绝对路径，那只是本机兜底，**不是**上游默认布局，CI 也不会使用它。
-
-```powershell
-# 1. 编译 3dmaster-preview（把 Qt kit 指到本机的 6.8.2 msvc2022_64 目录）
-cd 3dmaster-preview
 cmake -B build -G "Visual Studio 17 2022" -A x64 `
   -DCMAKE_PREFIX_PATH="<Qt 6.8.2 msvc2022_64 根目录>"
-# OCCT 若不在仓库根 occt/，再加：-DOCCT_DIR="<OCCT 根目录>"
 cmake --build build --config Release
 
-# 2. 打包 .qlplugin 与便携 zip（需要上一步的 exe，以及 Qt/OCCT 运行库目录）
 cd ..\QuickLook.Plugin.3DMaster
 .\pack-plugin.ps1
 ```
 
-第三方组件（OCCT，以及打包时可能带上的 Qt / TBB / FreeType / jemalloc 等）只作清单，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。该文件是草稿，不构成法律结论。
+`core/` 是 git 子模块，指向 [3dmaster-core](https://github.com/luxp1990/3dmaster-core)。如果 `core/` 是空目录，先执行 `git submodule update --init`。
+
+依赖目录的默认位置、`-DOCCT_DIR` 的用法、`QT_ROOT_DIR` 的回退规则、以及 `pack-plugin.ps1` 的说明，见 [docs/BUILD.md](docs/BUILD.md)。第三方组件清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -241,9 +221,19 @@ Please install or update the 3dmaster-quicklook 3D preview plugin for QuickLook 
 
 ### Building
 
-The plugin **targets `net462`** (.NET Framework 4.6.2, the same framework as the QuickLook host). The **SDK on the build machine** is **.NET SDK 7.0.x**, the same version [CI](.github/workflows/ci.yml) and the [Release workflow](.github/workflows/release.yml) install. That SDK compiles the `net462` project; do not retarget the plugin to `net7.0` or `net8.0`.
+This is a free open-source project. The plugin **targets `net462`** (.NET Framework 4.6.2, the same framework as the QuickLook host). Build it with **.NET SDK 7.0.x**; do not retarget the plugin to `net7.0` or `net8.0`. You also need Visual Studio 2022, Qt 6.8.2 MSVC 2022 64-bit, and OCCT 8.0.0.
 
-Clone with the core submodule (`git clone --recurse-submodules`, or `git submodule update --init` when `core/` is empty). Put OCCT 8.0.0 at the repo-root `occt/` directory (`inc`, `win64/vc14/lib`, and `win64/vc14/bin`). When `-DOCCT_DIR` is omitted, CMake uses `../occt` relative to `3dmaster-preview/`. Point `find_package(Qt6)` at a Qt 6.8.2 MSVC 2022 64-bit kit with `CMAKE_PREFIX_PATH`. `pack-plugin.ps1` looks for `qt6/6.8.2/msvc2022_64` under the repo root, then `QT_ROOT_DIR`. Any absolute path still left in that script is a local-machine fallback, not the upstream default. Commands and the directory table are in [编译构建](#-编译构建).
+```powershell
+git clone --recurse-submodules https://github.com/luxp1990/3dmaster-quicklook.git
+cd 3dmaster-quicklook\3dmaster-preview
+cmake -B build -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_PREFIX_PATH="<Qt 6.8.2 msvc2022_64 kit root>"
+cmake --build build --config Release
+cd ..\QuickLook.Plugin.3DMaster
+.\pack-plugin.ps1
+```
+
+If `core/` is empty, run `git submodule update --init`. Dependency layout, `-DOCCT_DIR`, `QT_ROOT_DIR`, and packaging notes are in [docs/BUILD.md](docs/BUILD.md).
 
 ### License
 
